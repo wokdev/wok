@@ -77,7 +77,7 @@ check_prerequisites() {
     print_step "Checking prerequisites" >&2
 
     # Check if we're in the repository root
-    if [[ ! -f "$REPO_ROOT/Cargo.toml" ]]; then
+    if [[ ! -f "$REPO_ROOT/pyproject.toml" ]]; then
         print_error "Not in repository root. Please run this script from the wok repository."
     fi
     log_verbose "Repository root: $REPO_ROOT" >&2
