@@ -7,6 +7,7 @@ from tests.conftest import git
 from wok.cmd import status
 from wok.config import Config
 from wok.git import git as git_async
+from wok.git import git_action
 from wok.runtime import Runtime, runtime_var
 from wok.ui import run_parallel
 
@@ -36,7 +37,7 @@ def test_jobs_one_status(repo_sample) -> None:
 
 async def _query_and_action(path) -> None:
     await git_async(["config", "--get", "user.email"], path)
-    await git_async(["rev-parse", "HEAD"], path, show=True)
+    await git_action(["rev-parse", "HEAD"], path)
 
 
 def test_explicit_one_job_streams_actions_not_queries(

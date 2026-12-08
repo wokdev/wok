@@ -9,7 +9,7 @@ from typing import TextIO
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
 from wok.errors import WokError
-from wok.git import GitError, git
+from wok.git import GitError, git, git_action
 from wok.repo import MergeResult, Repo
 from wok.runtime import resolve_jobs
 from wok.ui import run_parallel, run_section
@@ -108,9 +108,7 @@ async def _update(
     message = await _update_message(umbrella, updated)
 
     async def commit_umbrella() -> None:
-        await git(
-            ["commit", "-F", "-"], umbrella.work_dir, input_text=message, show=True
-        )
+        await git_action(["commit", "-F", "-"], umbrella.work_dir, input_text=message)
 
     await run_section("umbrella", commit_umbrella)
     stdout.write("Updated submodule state committed\n")

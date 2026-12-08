@@ -11,7 +11,7 @@ from typing import TextIO
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
 from wok.errors import WokError
-from wok.git import GitError, git
+from wok.git import GitError, git, git_action
 from wok.repo import Repo, current_branch, is_worktree_clean, submodule_paths
 from wok.runtime import resolve_jobs
 from wok.ui import run_parallel, run_section
@@ -188,7 +188,7 @@ async def _switch_one(umbrella: Repo, item: PlanItem, create: bool) -> SwitchRes
         raise WokError(
             f"Branch '{item.branch}' does not exist and --create not specified"
         )
-    await git(["switch", "-c", item.branch], subrepo.work_dir, show=True)
+    await git_action(["switch", "-c", item.branch], subrepo.work_dir)
     subrepo.head = item.branch
     return SwitchResult.CREATED
 
@@ -218,9 +218,7 @@ async def _lock_switched(
     message = await _switch_message(umbrella, plan)
 
     async def commit() -> None:
-        await git(
-            ["commit", "-F", "-"], umbrella.work_dir, input_text=message, show=True
-        )
+        await git_action(["commit", "-F", "-"], umbrella.work_dir, input_text=message)
 
     try:
         await run_section("umbrella", commit)

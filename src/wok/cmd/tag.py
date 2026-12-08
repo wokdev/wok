@@ -10,7 +10,7 @@ from typing import TextIO
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
 from wok.errors import WokError
-from wok.git import GitError, git, git_raw
+from wok.git import GitError, git, git_action, git_raw
 from wok.repo import (
     Repo,
     describe_head,
@@ -268,9 +268,9 @@ async def _create_tag(
     if sign or message is not None:
         tag_message = message if message is not None else f"Tag {tag_name}"
         args = ["tag", "-s" if sign else "-a", "-m", tag_message, tag_name]
-        await git(args, repo.work_dir, show=True)
+        await git_action(args, repo.work_dir)
     else:
-        await git(["tag", tag_name], repo.work_dir, show=True)
+        await git_action(["tag", tag_name], repo.work_dir)
     return TagResult.CREATED
 
 
@@ -356,7 +356,7 @@ async def _push_tags(repo: Repo) -> TagPushResult:
         refspecs.append(f"{refname}:{refname}")
     if not refspecs:
         return TagPushResult.SKIPPED
-    await git(["push", remote, *refspecs], repo.work_dir, show=True)
+    await git_action(["push", remote, *refspecs], repo.work_dir)
     return TagPushResult.PUSHED
 
 

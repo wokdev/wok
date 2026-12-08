@@ -8,7 +8,7 @@ from typing import TextIO
 
 from wok.cmd.init import init
 from wok.errors import WokError
-from wok.git import GitError, git, git_raw
+from wok.git import GitError, git, git_action, git_raw
 from wok.repo import Repo
 
 
@@ -80,7 +80,7 @@ async def _ensure_repo(path: Path) -> None:
         await git(["init", "-b", "main"], path)
     code, _output = await git_raw(["rev-parse", "--verify", "HEAD"], path)
     if code != 0:
-        await git(
+        await git_action(
             [
                 "-c",
                 "user.name=git-wok assemble",
@@ -92,7 +92,6 @@ async def _ensure_repo(path: Path) -> None:
                 "Initial commit (git-wok assemble)",
             ],
             path,
-            show=True,
         )
 
 

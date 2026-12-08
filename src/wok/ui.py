@@ -35,6 +35,7 @@ class Section:
         self.done = False
         self.ok = True
         self.error: BaseException | None = None
+        self.spinner = Spinner("dots", text=name)
 
     def feed(self, text: str) -> None:
         """Treat each carriage return as an update to the current line."""
@@ -70,7 +71,7 @@ def _render(sections: Sequence[Section]) -> Group:
         if section.done:
             renderables.append(Text(f"✗ {section.name}", style="red"))
         else:
-            renderables.append(Spinner("dots", text=section.name))
+            renderables.append(section.spinner)
         renderables.extend(Text(f"  {line}") for line in section.display_lines())
     if not renderables:
         renderables.append(Text(""))

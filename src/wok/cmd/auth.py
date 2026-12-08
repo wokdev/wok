@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TextIO
 
-from wok.git import GitError, git
+from wok.git import GitError, git_action
 from wok.repo import Repo, remote_exists, tracking_branch
 from wok.runtime import current_runtime
 
@@ -45,11 +45,10 @@ async def _test_auth(repo: Repo, stdout: TextIO, verbose: bool) -> None:
     stdout.write("Attempting to connect to remote...\n\n")
     extra_env = {"GIT_TRACE": "1", "GIT_SSH_COMMAND": "ssh -v"} if verbose else None
     try:
-        output = await git(
+        output = await git_action(
             ["ls-remote", "--heads", tracking.remote],
             repo.work_dir,
             extra_env=extra_env,
-            show=True,
         )
     except GitError as exc:
         stdout.write(f"\n? Connection failed: {exc}\n\n")

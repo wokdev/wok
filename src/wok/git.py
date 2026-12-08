@@ -13,6 +13,7 @@ from wok.runtime import disable_prompt, inherit_tty
 from wok.ui import section_var
 
 _TAIL_LINES = 20
+_PROGRESS_COMMANDS = frozenset({"push", "fetch", "pull", "clone", "switch", "checkout"})
 
 
 class GitError(Exception):
@@ -49,22 +50,38 @@ async def git(
     input_text: str | None = None,
     extra_env: Mapping[str, str] | None = None,
     check: bool = True,
-    show: bool = False,
 ) -> str:
-    """Run git and return merged stdout/stderr.
-
-    `show=False` captures output for the caller only. `show=True` feeds the
-    current section, or stderr when the user asked for a single job.
-    """
+    """Run a git query and return merged stdout/stderr."""
     code, output = await run_cmd(
         ["git", *args],
         cwd,
         input_text=input_text,
         extra_env=extra_env,
-        show=show,
     )
     if check and code != 0:
         raise GitError(["git", *args], cwd, _tail(output), code)
+    return output
+
+
+async def git_action(
+    args: Sequence[str],
+    cwd: Path,
+    *,
+    input_text: str | None = None,
+    extra_env: Mapping[str, str] | None = None,
+    check: bool = True,
+) -> str:
+    """Run a user-visible git action in the current section."""
+    argv = _with_progress(args)
+    code, output = await run_cmd(
+        ["git", *argv],
+        cwd,
+        input_text=input_text,
+        extra_env=extra_env,
+        show=True,
+    )
+    if check and code != 0:
+        raise GitError(["git", *argv], cwd, _tail(output), code)
     return output
 
 
@@ -84,10 +101,9 @@ async def git_raw(
     cwd: Path,
     *,
     extra_env: Mapping[str, str] | None = None,
-    show: bool = False,
 ) -> tuple[int, str]:
     """Run git and return the exit code without raising."""
-    return await run_cmd(["git", *args], cwd, extra_env=extra_env, show=show)
+    return await run_cmd(["git", *args], cwd, extra_env=extra_env)
 
 
 async def run_cmd(
@@ -109,6 +125,8 @@ async def run_cmd(
         env.update({key: value for key, value in extra_env.items()})
     if disable_prompt.get():
         env["GIT_TERMINAL_PROMPT"] = "0"
+    if show:
+        _action_env(env)
 
     section = section_var.get() if show else None
     # Explicit -j1 streams action output. Stdin stays a pipe when the caller
@@ -170,6 +188,42 @@ async def _read_stream(
             sys.stderr.write(text)
             sys.stderr.flush()
     return "".join(chunks)
+
+
+def _with_progress(args: Sequence[str]) -> list[str]:
+    """Insert `--progress` after a subcommand that supports it."""
+    argv = list(args)
+    if "--progress" in argv:
+        return argv
+    index = _subcommand_index(argv)
+    if index is None:
+        return argv
+    command = argv[index]
+    if command == "submodule" and _is_submodule_update(argv, index):
+        argv.insert(index + 2, "--progress")
+    elif command in _PROGRESS_COMMANDS:
+        argv.insert(index + 1, "--progress")
+    return argv
+
+
+def _subcommand_index(argv: Sequence[str]) -> int | None:
+    index = 0
+    while index < len(argv):
+        if argv[index] == "-c" and index + 1 < len(argv):
+            index += 2
+            continue
+        return index
+    return None
+
+
+def _is_submodule_update(argv: Sequence[str], index: int) -> bool:
+    return index + 1 < len(argv) and argv[index + 1] == "update"
+
+
+def _action_env(env: dict[str, str]) -> None:
+    """Unbuffer Python hooks and force Git LFS progress unless already set."""
+    env.setdefault("PYTHONUNBUFFERED", "1")
+    env.setdefault("GIT_LFS_FORCE_PROGRESS", "1")
 
 
 def _tail(output: str) -> str:

@@ -8,7 +8,7 @@ from enum import Enum
 from pathlib import Path
 
 from wok.errors import WokError
-from wok.git import GitError, git, git_lfs, git_raw
+from wok.git import GitError, git, git_action, git_lfs, git_raw
 
 _REBASE_TRUE = {"true", "interactive", "i", "merges", "m"}
 
@@ -74,11 +74,11 @@ class Repo:
         return None
 
     async def switch(self, branch: str) -> None:
-        await git(["switch", branch], self.work_dir, show=True)
+        await git_action(["switch", branch], self.work_dir)
         self.head = await current_branch(self.work_dir)
 
     async def switch_force(self, branch: str) -> None:
-        await git(["switch", "--discard-changes", branch], self.work_dir, show=True)
+        await git_action(["switch", "--discard-changes", branch], self.work_dir)
         self.head = await current_branch(self.work_dir)
 
     async def checkout_path_from_head(self, path: Path) -> None:
@@ -121,17 +121,16 @@ class Repo:
             return
         remote_name = await remote_name_for_branch(self.work_dir, branch)
         if await remote_exists(self.work_dir, remote_name):
-            await git(["fetch", "--progress", remote_name], self.work_dir, show=True)
+            await git_action(["fetch", remote_name], self.work_dir)
         if await remote_branch_exists(self.work_dir, remote_name, branch):
-            await git(
+            await git_action(
                 ["switch", "-c", branch, "--track", f"{remote_name}/{branch}"],
                 self.work_dir,
-                show=True,
             )
             self.head = branch
             return
         if create_at_head:
-            await git(["switch", "-c", branch], self.work_dir, show=True)
+            await git_action(["switch", "-c", branch], self.work_dir)
             self.head = branch
             return
         raise WokError(f"Branch '{branch}' does not exist and --create not specified")
@@ -143,9 +142,7 @@ class Repo:
         if tracking is None or not await remote_exists(self.work_dir, tracking.remote):
             return
         try:
-            await git(
-                ["fetch", "--progress", tracking.remote], self.work_dir, show=True
-            )
+            await git_action(["fetch", tracking.remote], self.work_dir)
         except GitError as exc:
             raise WokError(
                 f"Failed to fetch from remote '{tracking.remote}' "
@@ -158,13 +155,13 @@ class Repo:
             return MergeResult.UP_TO_DATE
         before = await rev_parse(self.work_dir, "HEAD")
         if await pull_rebases(self.work_dir, branch):
-            pull_args = ["pull", "--rebase", "--no-edit", "--progress"]
+            pull_args = ["pull", "--rebase", "--no-edit"]
         elif await config_get(self.work_dir, "pull.ff") == "only":
-            pull_args = ["pull", "--ff-only", "--no-edit", "--progress"]
+            pull_args = ["pull", "--ff-only", "--no-edit"]
         else:
-            pull_args = ["pull", "--no-rebase", "--no-edit", "--progress"]
+            pull_args = ["pull", "--no-rebase", "--no-edit"]
         try:
-            await git(pull_args, self.work_dir, show=True)
+            await git_action(pull_args, self.work_dir)
         except GitError as exc:
             if await has_conflict(self.work_dir):
                 return MergeResult.CONFLICTS
@@ -261,7 +258,7 @@ async def _init_path(work_dir: Path, configured: Path) -> None:
     first = configured.parts[0]
     if not await _is_submodule(work_dir, first):
         return
-    await git(["submodule", "update", "--init", "--", first], work_dir, show=True)
+    await git_action(["submodule", "update", "--init", "--", first], work_dir)
     rest = Path(*configured.parts[1:])
     if rest.parts:
         await _init_path(work_dir / first, rest)

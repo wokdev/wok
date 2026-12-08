@@ -11,7 +11,7 @@ from typing import TextIO
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
 from wok.errors import WokError
-from wok.git import GitError, git
+from wok.git import GitError, git_action
 from wok.repo import (
     Repo,
     local_branch_exists,
@@ -143,7 +143,7 @@ async def _push_repo(repo: Repo, branch: str, set_upstream: bool) -> PushResult:
         args.append("--set-upstream")
     args.extend([remote, f"{branch}:refs/heads/{branch}"])
     try:
-        await git(args, repo.work_dir, show=True)
+        await git_action(args, repo.work_dir)
     except GitError as exc:
         text = str(exc).lower()
         if "up to date" in text or "up-to-date" in text:

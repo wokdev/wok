@@ -1,11 +1,14 @@
 import sys
+from collections.abc import Mapping, Sequence
 from io import StringIO
 from pathlib import Path
 
 import pytest
 from tests.conftest import git
 
+import wok.git
 from wok.cmd import push
+from wok.cmd.tag import tag_push
 from wok.config import Config
 from wok.errors import WokError
 from wok.runtime import Runtime, runtime_var
@@ -306,6 +309,45 @@ def test_push_non_fast_forward_is_a_failure(repo_sample) -> None:
     )
     assert "failed to push to 'main'" in line
     assert "already up to date" not in line
+
+
+def test_push_and_tag_push_request_progress(repo_sample, monkeypatch) -> None:
+    sample = repo_sample(["sub-a"], "a.toml")
+    remote = sample.root / "sub-a.git"
+    git(["init", "--bare", remote.name], sample.root)
+    sub = sample.subrepo_path("sub-a")
+    git(["remote", "add", "origin", str(remote)], sub)
+    git(["tag", "v1.0.0"], sub)
+    calls: list[list[str]] = []
+    real = wok.git.run_cmd
+
+    async def spy(
+        argv: Sequence[str],
+        cwd: Path,
+        *,
+        input_text: str | None = None,
+        extra_env: Mapping[str, str] | None = None,
+        show: bool = False,
+    ) -> tuple[int, str]:
+        calls.append(list(argv))
+        return await real(
+            argv, cwd, input_text=input_text, extra_env=extra_env, show=show
+        )
+
+    monkeypatch.setattr(wok.git, "run_cmd", spy)
+    config = Config.load(sample.config_path())
+    repo = sample.repo()
+    push(config, repo, StringIO(), False, False, None, False, [Path("sub-a")])
+    tag_push(config, repo, StringIO(), False, False, [Path("sub-a")])
+    pushed = [argv for argv in calls if argv[:2] == ["git", "push"]]
+    assert any(
+        "--progress" in argv and any("refs/heads/" in arg for arg in argv)
+        for argv in pushed
+    )
+    assert any(
+        "--progress" in argv and any("refs/tags/" in arg for arg in argv)
+        for argv in pushed
+    )
 
 
 def _push(

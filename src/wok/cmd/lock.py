@@ -7,7 +7,7 @@ from typing import TextIO
 
 from wok.config import Config
 from wok.errors import WokError
-from wok.git import GitError, git
+from wok.git import GitError, git, git_action
 from wok.repo import Repo, submodule_paths, truncate_subject
 from wok.ui import run_section
 
@@ -30,9 +30,7 @@ async def _lock(wok_config: Config, umbrella: Repo, stdout: TextIO) -> None:
     message = await _lock_message(umbrella)
 
     async def commit() -> None:
-        await git(
-            ["commit", "-F", "-"], umbrella.work_dir, input_text=message, show=True
-        )
+        await git_action(["commit", "-F", "-"], umbrella.work_dir, input_text=message)
 
     try:
         await run_section("umbrella", commit)
@@ -77,9 +75,7 @@ async def stage_and_commit(umbrella: Repo, message: str) -> bool:
         return False
 
     async def commit() -> None:
-        await git(
-            ["commit", "-F", "-"], umbrella.work_dir, input_text=message, show=True
-        )
+        await git_action(["commit", "-F", "-"], umbrella.work_dir, input_text=message)
 
     try:
         await run_section("umbrella", commit)
