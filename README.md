@@ -35,6 +35,16 @@ The old `git-wok` crate on crates.io is discontinued. If it is still installed:
 cargo uninstall git-wok
 ```
 
+## What changed in 2.0
+
+Wok 2.0 is a rewrite in Python that replaces the Rust `git-wok` crate. The
+`wok.toml` format and the commands are unchanged.
+
+- Git hooks run, because every action goes through the `git` command.
+- Repositories run in parallel with a live section each, and `-j1` keeps Git
+  attached to the terminal for prompts.
+- A command exits with `1` when any repository fails.
+
 ## Use
 
 ```sh

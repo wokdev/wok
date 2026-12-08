@@ -464,11 +464,11 @@ wok update --no-umbrella
 
 **Example output:**
 ```
-Updating submodules...
-- 'umbrella': already up to date on 'main' (12345678)
+Updating repositories...
 - 'api': fast-forwarded 'main' to a1b2c3d4
 - 'frontend': rebased 'develop' to e5f6g7h8
 - 'docs': already up to date on 'main' (i9j0k1l2)
+- 'umbrella': already up to date on 'main' (12345678)
 Updated submodule state committed
 ```
 
@@ -561,12 +561,10 @@ wok push <REPO1> <REPO2> ...
 Specific repositories to push. If not provided and `--all` is not used, pushes repos matching the current umbrella branch.
 
 **Behavior:**
-- Check remote state before pushing to avoid unnecessary operations
-- Skip push entirely if the remote branch already matches the local branch
-- For repositories using Git LFS, run `git lfs push <remote> <branch>` after a successful ref push
+- Run `git push --porcelain`, so every `pre-push` hook runs and Git reports whether the remote was already up to date. Wok makes no separate remote query first
+- For repositories using Git LFS, run `git lfs push <remote> <branch>` before the ref push
 - Skip repos with `push` in their `skip_for` list (unless explicitly targeted)
-- Report which repos were pushed successfully
-- Handle "up to date" and error cases gracefully
+- Report which repos were pushed successfully, were already up to date, or failed (a rejected push is a failure)
 - Include the umbrella repository by default so workspace-level changes are pushed alongside subrepos (unless `--no-umbrella` is specified)
 
 **Examples:**
@@ -817,8 +815,8 @@ Push tags to remote repositories.
 - `[REPOS]...` - Specific repositories to push tags from (optional)
 
 **Behavior:**
-- Push all local tags to the remote
-- Skip tags that already exist on remote with the same commit
+- Run `git push --porcelain --tags`, so Git skips tags that already exist on the remote with the same commit
+- Fail for a repository when the remote has a different commit for a tag name
 - Report push status for each repository
 - Include the umbrella repository by default (disable with `--no-umbrella`)
 

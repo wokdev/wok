@@ -41,6 +41,14 @@ uv tool install --editable .
 
 The crates.io package `git-wok` is discontinued. Uninstall it with `cargo uninstall git-wok` if it is still on your `PATH`.
 
+### What changed in Wok 2.0
+
+Wok 2.0 is a rewrite in Python. It is published on PyPI as `wok` and replaces the Rust `git-wok` crate. The `wok.toml` format is unchanged, and so are the commands.
+
+- **Git does the work.** Wok runs the `git` and `git lfs` commands instead of libgit2. `pre-commit` and `pre-push` hooks run, and your credentials and Git configuration apply.
+- **Repositories run in parallel.** On a terminal each repository gets a live section that shows Git's own output (progress, hooks, colors) and collapses into one summary line when it finishes. Use `-j1` when a command needs to prompt you.
+- **Failures set the exit status.** A command exits with `1` when any repository fails. See [Exit Status](cli.md#exit-status).
+
 ## Agent Skills
 
 AI agents working in a wok-managed workspace can install the [wok agent skills](https://codeberg.org/wok/skills) to operate multirepos correctly using the `wok` CLI:
@@ -292,7 +300,8 @@ wok push --all -u
 # Merge and tag release
 git checkout main
 git merge feature-new-api
-wok tag --create v2.0.0 --all --sign --push
+wok tag --all create v2.0.0 --sign
+wok tag --all push
 ```
 
 ### Maintenance Workflow
