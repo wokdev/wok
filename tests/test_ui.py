@@ -148,3 +148,30 @@ def test_run_parallel_failure_writes_failed_line_in_order(monkeypatch) -> None:
     assert isinstance(results[0], ValueError)
     assert out.getvalue() == "- 'a': failed a\n- 'b': did b\n"
     assert "== a (failed) ==" in stderr.getvalue()
+
+
+def test_progress_updates_overwrite_in_place() -> None:
+    section = Section("sub")
+    section.feed("A:  33%\r")
+    section.feed("A:  66%\r")
+    assert section.display_lines()[-1] == "A:  66%"
+    assert section.display_lines() == ["A:  66%"]
+    section.feed("A: 100%, done.\n")
+    assert section.lines == ["A: 100%, done."]
+    assert section.display_lines() == ["A: 100%, done."]
+    assert section.full_log() == "A: 100%, done."
+
+
+def test_progress_with_crlf_is_recorded_once() -> None:
+    section = Section("sub")
+    section.feed("text\r\n")
+    assert section.lines == ["text"]
+    assert section.display_lines() == ["text"]
+
+
+def test_progress_in_split_chunks() -> None:
+    section = Section("sub")
+    section.feed("Writing 5")
+    section.feed("0%\r")
+    assert section.display_lines() == ["Writing 50%"]
+    assert section.full_log() == "Writing 50%"

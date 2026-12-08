@@ -43,6 +43,7 @@ class Section:
         self.name = name
         self.lines: list[str] = []
         self._current = ""
+        self._progress = ""
         self.done = False
         self.ok = True
         self.error: BaseException | None = None
@@ -60,21 +61,30 @@ class Section:
             newline = self._current.find("\n")
             carriage = self._current.find("\r")
             if carriage != -1 and (newline == -1 or carriage < newline):
+                if carriage:
+                    self._progress = self._current[:carriage]
                 self._current = self._current[carriage + 1 :]
                 continue
             line, self._current = self._current.split("\n", 1)
-            self.lines.append(line.split("\r")[-1])
+            line = line.split("\r")[-1] or self._progress
+            if line:
+                self.lines.append(line)
+            self._progress = ""
+
+    def _live_line(self) -> str:
+        """Unfinished line: pending text, else the last progress update."""
+        return self._current.split("\r")[-1] or self._progress
 
     def display_lines(self, limit: int = _VISIBLE_LINES) -> list[str]:
         visible = list(self.lines)
-        if self._current:
-            visible.append(self._current.split("\r")[-1])
+        if live := self._live_line():
+            visible.append(live)
         return visible[-limit:]
 
     def full_log(self) -> str:
         visible = list(self.lines)
-        if self._current:
-            visible.append(self._current.split("\r")[-1])
+        if live := self._live_line():
+            visible.append(live)
         return "\n".join(visible)
 
 
