@@ -10,8 +10,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, TypeVar
 
-import click
 import typer
+import typer.completion
 from typer.core import TyperGroup
 
 from wok import __version__
@@ -31,6 +31,8 @@ from wok.errors import WokError, format_error
 from wok.git import GitError
 from wok.repo import Repo, init_configured_submodules
 from wok.runtime import Runtime, current_runtime, runtime_var
+
+typer.completion.completion_init()
 
 app = typer.Typer(
     add_completion=False,
@@ -153,8 +155,7 @@ def completion(
     shell: Annotated[ShellName, typer.Argument()] = ShellName.bash,
 ) -> None:
     """Generate a shell completion script."""
-    command = typer.main.get_command(app)
-    sys.stdout.write(completion_script(shell.value, command))
+    sys.stdout.write(completion_script(shell.value))
 
 
 @app.command("add")
@@ -366,17 +367,19 @@ def push_cmd(
 class TagGroup(TyperGroup):
     """Fall back to implicit tag create when the first token is not a subcommand."""
 
-    def resolve_command(self, ctx: click.Context, args: list[str]):  # pyrefly: ignore
+    def resolve_command(  # pyrefly: ignore[bad-override]
+        self, ctx: typer.Context, args: list[str]
+    ):
         positional = [arg for arg in args if not arg.startswith("-")]
         if positional and positional[0] not in self.commands:
             if _all_known_repos(ctx, positional):
                 args = ["list", *args]
             else:
                 args = ["create", *args]
-        return super().resolve_command(ctx, args)  # pyrefly: ignore
+        return super().resolve_command(ctx, args)
 
 
-def _all_known_repos(ctx: click.Context, tokens: list[str]) -> bool:
+def _all_known_repos(ctx: typer.Context, tokens: list[str]) -> bool:
     parent = ctx.parent
     params = parent.params if parent is not None else {}
     raw = params.get("wokfile_path", Path("wok.toml"))
@@ -564,14 +567,8 @@ def test_auth_cmd() -> None:
 
 def main() -> None:
     """Console-script entry point."""
-    command = typer.main.get_command(app)
     try:
-        command(standalone_mode=False)
+        app(prog_name="wok")
     except (WokError, GitError) as exc:
         typer.echo(format_error(exc), err=True)
         raise SystemExit(1) from None
-    except click.ClickException as exc:
-        exc.show()
-        raise SystemExit(exc.exit_code) from None
-    except typer.Exit as exc:
-        raise SystemExit(exc.exit_code) from None

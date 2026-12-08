@@ -876,7 +876,6 @@ name = "wok"
 version = "1.5.2"
 source = { editable = "." }
 dependencies = [
-    { name = "click" },
     { name = "rich" },
     { name = "tomli-w" },
     { name = "typer" },
@@ -895,10 +894,9 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "click", specifier = ">=8.3.1" },
     { name = "rich", specifier = ">=13.7" },
     { name = "tomli-w", specifier = ">=1.1" },
-    { name = "typer", specifier = ">=0.12.5" },
+    { name = "typer", specifier = ">=0.29.1" },
 ]
 
 [package.metadata.requires-dev]

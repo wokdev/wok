@@ -8,14 +8,14 @@ runner = CliRunner()
 def test_completion_bash() -> None:
     result = runner.invoke(app, ["completion", "bash"])
     assert result.exit_code == 0
+    assert "_WOK_COMPLETE=complete_bash" in result.stdout
     assert "_wok_completion" in result.stdout
-    assert "complete" in result.stdout
 
 
 def test_completion_fish() -> None:
     result = runner.invoke(app, ["completion", "fish"])
     assert result.exit_code == 0
-    assert "_wok_completion" in result.stdout
+    assert "complete --command wok" in result.stdout
 
 
 def test_completion_zsh() -> None:
