@@ -224,7 +224,11 @@ def test_failing_pre_push_hook_is_reported(repo_sample) -> None:
         False,
         [Path("sub-a")],
     )
-    assert "failed" in output.getvalue()
+    text = output.getvalue()
+    assert "failed" in text
+    assert "Successfully processed" not in text
+    assert "Failed to push 1 of 1 repositories" in text
+    assert "-j1" not in text
     assert not (remote / "refs" / "heads" / "main").exists()
 
 

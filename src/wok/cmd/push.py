@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
@@ -79,7 +78,7 @@ async def _push(
             raise WokError(f"Cannot find submodule at `{config_repo.path}`")
         return await _push_repo(subrepo, target_branch, set_upstream)
 
-    await run_parallel(
+    results = await run_parallel(
         selected,
         push_one,
         resolve_jobs(len(selected) or 1),
@@ -88,21 +87,27 @@ async def _push(
         out=stdout,
     )
 
+    failed = sum(isinstance(result, BaseException) for result in results)
     if include_umbrella:
 
         async def push_umbrella() -> PushResult:
             return await _push_repo(umbrella, target_branch, set_upstream)
 
         summarize = _summary(target_branch)
-        with contextlib.suppress(GitError, WokError):
+        try:
             await run_section(
                 "umbrella",
                 push_umbrella,
                 summary=lambda result: summarize(None, result),
                 out=stdout,
             )
+        except (GitError, WokError):
+            failed += 1
 
-    stdout.write(f"Successfully processed {total} repositories\n")
+    if failed:
+        stdout.write(f"Failed to push {failed} of {total} repositories\n")
+    else:
+        stdout.write(f"Successfully processed {total} repositories\n")
 
 
 def _select(

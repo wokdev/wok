@@ -2,17 +2,49 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+import typer.rich_utils
 
 from wok import DEFAULT_CONFIG_NAME
 from wok.repo import Repo
 
 DATA_DIR = Path(__file__).parent / "data"
 CONFIGS_DIR = DATA_DIR / "configs"
+
+
+_COLOR_ENV_VARS = (
+    "FORCE_COLOR",
+    "CLICOLOR",
+    "CLICOLOR_FORCE",
+    "PY_COLORS",
+    "PRE_COMMIT_COLOR",
+    "NO_COLOR",
+    "GITHUB_ACTIONS",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+)
+
+
+@pytest.fixture(autouse=True)
+def plain_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep help and CLI output free of ANSI whatever the caller exported.
+
+    Hooks such as `wok push` run pytest with forced color variables, and Typer
+    reads some of them once at import time, so the module flag is reset too.
+    """
+    for name in _COLOR_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    for name in list(os.environ):
+        if name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("TERM", "dumb")
+    monkeypatch.setenv("COLUMNS", "120")
+    monkeypatch.setattr(typer.rich_utils, "FORCE_TERMINAL", None)
 
 
 @pytest.fixture(autouse=True)

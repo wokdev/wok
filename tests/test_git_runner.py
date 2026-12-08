@@ -15,7 +15,7 @@ from tests.conftest import init_repo
 
 import wok.git
 from wok.git import GitError, _tail, git, git_action
-from wok.runtime import inherit_tty
+from wok.runtime import disable_prompt, inherit_tty
 from wok.ui import Section, section_var
 
 
@@ -200,16 +200,16 @@ def test_color_is_forced_for_actions_on_a_terminal(tmp_path, monkeypatch) -> Non
     calls = _spy_argv(monkeypatch)
     action = asyncio.run(git_action(_color_probe_args(), repo))
     assert calls[0][:3] == ["git", "-c", "color.ui=always"]
-    assert action.splitlines() == ["always,1,1,1"]
+    assert action.splitlines() == ["always,1,,"]
 
 
 def test_user_color_environment_wins(tmp_path, monkeypatch) -> None:
     _terminal(monkeypatch)
-    monkeypatch.setenv("FORCE_COLOR", "3")
+    monkeypatch.setenv("PY_COLORS", "0")
     repo = tmp_path / "repo"
     init_repo(repo)
     action = asyncio.run(git_action(_color_probe_args(), repo))
-    assert action.splitlines()[0] == "always,1,3,1"
+    assert action.splitlines()[0] == "always,0,,"
 
 
 def test_color_is_not_forced_for_queries(tmp_path, monkeypatch) -> None:
@@ -277,3 +277,30 @@ def test_tail_strips_ansi_codes() -> None:
     assert _tail("\x1b[31mred\x1b[m text\x1b[K\n\n\x1b[1;32mok\x1b[0m\n") == (
         "red text\nok"
     )
+
+
+@pytest.mark.parametrize(
+    ("tail", "hinted"),
+    [
+        (
+            "fatal: could not read Username for 'https://x': terminal prompts disabled",
+            True,
+        ),
+        ("git@host: Permission denied (publickey).", True),
+        ("remote: Authentication failed", True),
+        ("pre-push hook failed: 1 test failed", False),
+        ("! [rejected] main -> main (non-fast-forward)", False),
+    ],
+)
+def test_prompt_hint_only_for_auth_failures(tmp_path, tail: str, hinted: bool) -> None:
+    token = disable_prompt.set(True)
+    try:
+        error = GitError(["git", "push"], tmp_path, tail, 1)
+    finally:
+        disable_prompt.reset(token)
+    assert ("re-run with -j1" in str(error)) is hinted
+
+
+def test_no_prompt_hint_when_prompts_are_allowed(tmp_path) -> None:
+    error = GitError(["git", "push"], tmp_path, "Permission denied", 1)
+    assert "-j1" not in str(error)

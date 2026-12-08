@@ -17,12 +17,22 @@ _TAIL_LINES = 20
 _PROGRESS_COMMANDS = frozenset({"push", "fetch", "pull", "clone", "switch", "checkout"})
 _ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _PORCELAIN_LINE = re.compile(r"^([ +\-*!=])\t")
+# Only tool-specific switches are forced. pre-commit and pytest (the usual git
+# hooks) cannot detect a terminal behind wok's pipe. Generic `FORCE_COLOR` and
+# `CLICOLOR_FORCE` stay unset: they flip arbitrary hooks, and Rich/Typer based
+# ones, into styled output that scripts cannot parse.
 _COLOR_ENV = {
     "PRE_COMMIT_COLOR": "always",
     "PY_COLORS": "1",
-    "FORCE_COLOR": "1",
-    "CLICOLOR_FORCE": "1",
 }
+_PROMPT_FAILURE = re.compile(
+    r"terminal prompts disabled"
+    r"|could not read (?:username|password)"
+    r"|permission denied"
+    r"|authentication failed"
+    r"|host key verification failed",
+    re.IGNORECASE,
+)
 
 
 class GitError(Exception):
@@ -37,7 +47,7 @@ class GitError(Exception):
         message = f"`{rendered}` failed in `{cwd}`"
         if tail:
             message = f"{message}: {tail}"
-        if disable_prompt.get():
+        if disable_prompt.get() and _PROMPT_FAILURE.search(tail):
             message += "\nHint: re-run with -j1 to allow interactive prompts."
         super().__init__(message)
 

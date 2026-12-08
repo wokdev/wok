@@ -29,6 +29,8 @@ How many repositories to operate on at once. The default is the smaller of 8 and
 
 Git hooks run because every mutation goes through the `git` command.
 
+On a color terminal, wok passes `-c color.ui=always` to Git and exports `PRE_COMMIT_COLOR=always` and `PY_COLORS=1` to hooks, because they cannot see the terminal behind wok's pipe. It does not set `FORCE_COLOR` or `CLICOLOR_FORCE`; export them yourself if a hook needs them. `NO_COLOR` and `TERM=dumb` turn the forcing off.
+
 ### -v / --verbose
 
 Trace Git and SSH while `test-auth` contacts a remote (`GIT_TRACE=1` and `GIT_SSH_COMMAND="ssh -v"`).
