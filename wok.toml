@@ -6,7 +6,7 @@ head = "main"
 
 [[repo]]
 path = "homebrew-wok"
-head = "python-rewrite"
+head = "main"
 
 [[repo]]
 path = "skills"
