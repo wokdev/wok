@@ -49,6 +49,7 @@ async def _test_auth(repo: Repo, stdout: TextIO, verbose: bool) -> None:
             ["ls-remote", "--heads", tracking.remote],
             repo.work_dir,
             extra_env=extra_env,
+            show=True,
         )
     except GitError as exc:
         stdout.write(f"\n? Connection failed: {exc}\n\n")

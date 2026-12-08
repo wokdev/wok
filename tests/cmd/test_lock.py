@@ -1,3 +1,4 @@
+import sys
 from io import StringIO
 
 from tests.conftest import git
@@ -5,6 +6,7 @@ from tests.conftest import git
 from wok.cmd import lock
 from wok.config import Config
 from wok.errors import WokError
+from wok.runtime import Runtime, runtime_var
 
 
 def _count(path) -> int:
@@ -77,6 +79,28 @@ def test_lock_runs_pre_commit_hook(repo_sample) -> None:
     (hooks / "pre-commit").chmod(0o755)
     lock(Config.load(sample.config_path()), sample.repo(), StringIO())
     assert marker.exists()
+
+
+def test_lock_hook_output_is_in_the_umbrella_block(
+    repo_sample, capsys, monkeypatch
+) -> None:
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
+    sample = repo_sample(["sub-a"], "a.toml")
+    git(["add", "."], sample.root)
+    git(["commit", "-m", "Initial setup"], sample.root)
+    git(["commit", "--allow-empty", "-m", "hook me"], sample.subrepo_path("sub-a"))
+    hooks = sample.root / ".git" / "hooks"
+    hooks.mkdir(exist_ok=True)
+    (hooks / "pre-commit").write_text("#!/bin/sh\necho lock-hook-output\n")
+    (hooks / "pre-commit").chmod(0o755)
+    token = runtime_var.set(Runtime())
+    try:
+        lock(Config.load(sample.config_path()), sample.repo(), StringIO())
+    finally:
+        runtime_var.reset(token)
+    err = capsys.readouterr().err
+    assert "== umbrella (ok) ==" in err
+    assert "lock-hook-output" in err
 
 
 def test_failing_pre_commit_hook_aborts_lock(repo_sample) -> None:

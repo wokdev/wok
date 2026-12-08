@@ -1,3 +1,4 @@
+import sys
 from io import StringIO
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from tests.conftest import git
 from wok.cmd import push
 from wok.config import Config
 from wok.errors import WokError
+from wok.runtime import Runtime, runtime_var
 
 
 def test_push_all_without_remote(repo_sample) -> None:
@@ -220,6 +222,90 @@ def test_failing_pre_push_hook_is_reported(repo_sample) -> None:
     )
     assert "failed" in output.getvalue()
     assert not (remote / "refs" / "heads" / "main").exists()
+
+
+def test_push_sections_show_actions_without_query_noise(
+    repo_sample, capsys, monkeypatch
+) -> None:
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: False)
+    sample = repo_sample(["sub-a"], "a.toml")
+    git(["add", "."], sample.root)
+    git(["commit", "-m", "baseline"], sample.root)
+    remote_parent = sample.root / "remotes"
+    remote_parent.mkdir()
+    for name, path in (
+        ("sub-a", sample.subrepo_path("sub-a")),
+        ("umbrella", sample.root),
+    ):
+        remote = remote_parent / f"{name}.git"
+        git(["init", "--bare", remote.name], remote_parent)
+        git(["remote", "add", "origin", str(remote)], path)
+    output = StringIO()
+    token = runtime_var.set(Runtime())
+    try:
+        push(
+            Config.load(sample.config_path()),
+            sample.repo(),
+            output,
+            False,
+            False,
+            None,
+            True,
+            [],
+        )
+    finally:
+        runtime_var.reset(token)
+    text = output.getvalue()
+    assert "Pushing 2 repositories to branch 'main'" in text
+    assert "- 'sub-a':" in text
+    assert "- 'umbrella':" in text
+    assert "Successfully processed 2 repositories" in text
+    err = capsys.readouterr().err
+    assert "== sub-a (ok) ==" in err
+    assert "== umbrella (ok) ==" in err
+    assert "To " in err or "->" in err
+    bare = {line.strip() for line in err.splitlines()}
+    assert "origin" not in bare
+    assert "refs/heads/main" not in bare
+
+
+def test_push_non_fast_forward_is_a_failure(repo_sample) -> None:
+    sample = repo_sample(["sub-a"], "a.toml")
+    sub = sample.subrepo_path("sub-a")
+    git(["add", "."], sample.root)
+    git(["commit", "-m", "baseline"], sample.root)
+    remote = sample.root / "remotes" / "sub-a.git"
+    remote.parent.mkdir()
+    git(["init", "--bare", remote.name], remote.parent)
+    git(["remote", "add", "origin", str(remote)], sub)
+    git(["push", "-u", "origin", "main"], sub)
+    clone = sample.root / "remotes" / "other"
+    git(["clone", str(remote), str(clone)], remote.parent)
+    git(["config", "user.email", "test@localhost"], clone)
+    git(["config", "user.name", "Test User"], clone)
+    (clone / "OTHER.md").write_text("other\n")
+    git(["add", "OTHER.md"], clone)
+    git(["commit", "-m", "other"], clone)
+    git(["push"], clone)
+    (sub / "LOCAL.md").write_text("local\n")
+    git(["add", "LOCAL.md"], sub)
+    git(["commit", "-m", "local"], sub)
+    output = StringIO()
+    push(
+        Config.load(sample.config_path()),
+        sample.repo(),
+        output,
+        False,
+        False,
+        None,
+        False,
+        [Path("sub-a")],
+    )
+    line = next(
+        item for item in output.getvalue().splitlines() if item.startswith("- 'sub-a':")
+    )
+    assert "failed to push to 'main'" in line
+    assert "already up to date" not in line
 
 
 def _push(

@@ -29,6 +29,16 @@ inherit_tty: ContextVar[bool] = ContextVar("wok_inherit_tty", default=False)
 disable_prompt: ContextVar[bool] = ContextVar("wok_disable_prompt", default=False)
 
 
+def interactive() -> bool:
+    """True only when the user explicitly asked for a single job."""
+    requested = current_runtime().jobs
+    if requested is None:
+        env = os.environ.get("WOK_JOBS")
+        if env:
+            requested = int(env)
+    return requested == 1
+
+
 def resolve_jobs(target_count: int, *, force: int | None = None) -> int:
     """Pick a job count from an override, -j, WOK_JOBS, or the target count."""
     if force is not None:

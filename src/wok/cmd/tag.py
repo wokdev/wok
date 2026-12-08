@@ -220,29 +220,29 @@ async def _tag_create(
         return
     stdout.write(f"Creating tag '{tag_name}' in {total} repositories...\n")
 
-    async def create_one(config_repo: ConfigRepo) -> TagResult:
-        subrepo = umbrella.get_subrepo_by_path(config_repo.path)
-        if subrepo is None:
-            raise WokError(f"Cannot find submodule at `{config_repo.path}`")
-        return await _create_tag(subrepo, tag_name, sign, message)
-
-    jobs = 1 if sign else resolve_jobs(max(1, len(selected) + int(include_umbrella)))
+    items: list[tuple[str, Repo | None]] = []
     if include_umbrella:
-        try:
-            result: TagResult | BaseException = await _create_tag(
-                umbrella, tag_name, sign, message
-            )
-        except (GitError, WokError) as exc:
-            result = exc
-        _write_create(stdout, "umbrella", tag_name, result)
-    results = await run_parallel(
-        selected,
-        create_one,
-        jobs,
-        label=lambda config_repo: config_repo.path.as_posix(),
+        items.append(("umbrella", umbrella))
+    items.extend(
+        (config_repo.path.as_posix(), umbrella.get_subrepo_by_path(config_repo.path))
+        for config_repo in selected
     )
-    for config_repo, result in zip(selected, results, strict=True):
-        _write_create(stdout, config_repo.path.as_posix(), tag_name, result)
+
+    async def create_one(item: tuple[str, Repo | None]) -> TagResult:
+        name, repo = item
+        if repo is None:
+            raise WokError(f"Cannot find submodule at `{name}`")
+        return await _create_tag(repo, tag_name, sign, message)
+
+    results = await run_parallel(
+        items,
+        create_one,
+        1 if sign else resolve_jobs(max(1, len(items))),
+        label=_target_name,
+        interactive=True if sign else None,
+    )
+    for (name, _repo), result in zip(items, results, strict=True):
+        _write_create(stdout, name, tag_name, result)
     stdout.write(f"Successfully processed {total} repositories\n")
 
 
@@ -268,9 +268,9 @@ async def _create_tag(
     if sign or message is not None:
         tag_message = message if message is not None else f"Tag {tag_name}"
         args = ["tag", "-s" if sign else "-a", "-m", tag_message, tag_name]
-        await git(args, repo.work_dir)
+        await git(args, repo.work_dir, show=True)
     else:
-        await git(["tag", tag_name], repo.work_dir)
+        await git(["tag", tag_name], repo.work_dir, show=True)
     return TagResult.CREATED
 
 
@@ -289,26 +289,28 @@ async def _tag_push(
         return
     stdout.write("Pushing tags to remotes...\n")
 
-    async def push_one(config_repo: ConfigRepo) -> TagPushResult:
-        subrepo = umbrella.get_subrepo_by_path(config_repo.path)
-        if subrepo is None:
-            raise WokError(f"Cannot find submodule at `{config_repo.path}`")
-        return await _push_tags(subrepo)
-
+    items: list[tuple[str, Repo | None]] = []
     if include_umbrella:
-        try:
-            result: TagPushResult | BaseException = await _push_tags(umbrella)
-        except (GitError, WokError) as exc:
-            result = exc
-        _write_push(stdout, "umbrella", result)
-    results = await run_parallel(
-        selected,
-        push_one,
-        resolve_jobs(max(1, len(selected))),
-        label=lambda config_repo: config_repo.path.as_posix(),
+        items.append(("umbrella", umbrella))
+    items.extend(
+        (config_repo.path.as_posix(), umbrella.get_subrepo_by_path(config_repo.path))
+        for config_repo in selected
     )
-    for config_repo, result in zip(selected, results, strict=True):
-        _write_push(stdout, config_repo.path.as_posix(), result)
+
+    async def push_one(item: tuple[str, Repo | None]) -> TagPushResult:
+        name, repo = item
+        if repo is None:
+            raise WokError(f"Cannot find submodule at `{name}`")
+        return await _push_tags(repo)
+
+    results = await run_parallel(
+        items,
+        push_one,
+        resolve_jobs(max(1, len(items))),
+        label=_target_name,
+    )
+    for (name, _repo), result in zip(items, results, strict=True):
+        _write_push(stdout, name, result)
     stdout.write(f"Successfully processed {total} repositories\n")
 
 
@@ -354,8 +356,12 @@ async def _push_tags(repo: Repo) -> TagPushResult:
         refspecs.append(f"{refname}:{refname}")
     if not refspecs:
         return TagPushResult.SKIPPED
-    await git(["push", remote, *refspecs], repo.work_dir)
+    await git(["push", remote, *refspecs], repo.work_dir, show=True)
     return TagPushResult.PUSHED
+
+
+def _target_name(item: tuple[str, Repo | None]) -> str:
+    return item[0]
 
 
 async def _branch_or_error(repo: Repo) -> str:

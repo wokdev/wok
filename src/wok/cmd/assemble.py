@@ -92,6 +92,7 @@ async def _ensure_repo(path: Path) -> None:
                 "Initial commit (git-wok assemble)",
             ],
             path,
+            show=True,
         )
 
 

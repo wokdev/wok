@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from enum import Enum
 from pathlib import Path
 from typing import TextIO
@@ -20,7 +21,7 @@ from wok.repo import (
     rev_parse,
 )
 from wok.runtime import resolve_jobs
-from wok.ui import run_parallel
+from wok.ui import run_parallel, run_section, section_var
 
 
 class PushResult(Enum):
@@ -89,9 +90,13 @@ async def _push(
         _write_result(stdout, config_repo.path.as_posix(), target_branch, result)
 
     if include_umbrella:
+
+        async def push_umbrella() -> PushResult:
+            return await _push_repo(umbrella, target_branch, set_upstream)
+
         try:
-            umbrella_result: PushResult | BaseException = await _push_repo(
-                umbrella, target_branch, set_upstream
+            umbrella_result: PushResult | BaseException = await run_section(
+                "umbrella", push_umbrella
             )
         except (GitError, WokError) as exc:
             umbrella_result = exc
@@ -127,7 +132,7 @@ async def _push_repo(repo: Repo, branch: str, set_upstream: bool) -> PushResult:
     try:
         remote_oid = await ls_remote_head(repo.work_dir, remote, branch)
     except GitError as exc:
-        print(f"Warning: Could not check remote state: {exc}")
+        _warn(f"Warning: Could not check remote state: {exc}")
         remote_oid = None
         local = ""
     if remote_oid is not None and remote_oid == local:
@@ -138,15 +143,25 @@ async def _push_repo(repo: Repo, branch: str, set_upstream: bool) -> PushResult:
         args.append("--set-upstream")
     args.extend([remote, f"{branch}:refs/heads/{branch}"])
     try:
-        await git(args, repo.work_dir)
+        await git(args, repo.work_dir, show=True)
     except GitError as exc:
         text = str(exc).lower()
-        if "up to date" in text or "up-to-date" in text or "non-fast-forward" in text:
+        if "up to date" in text or "up-to-date" in text:
             return PushResult.UP_TO_DATE
         raise
     if set_upstream:
         return PushResult.UPSTREAM
     return PushResult.PUSHED
+
+
+def _warn(message: str) -> None:
+    text = message if message.endswith("\n") else f"{message}\n"
+    section = section_var.get()
+    if section is not None:
+        section.feed(text)
+        return
+    sys.stderr.write(text)
+    sys.stderr.flush()
 
 
 def _write_result(

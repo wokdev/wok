@@ -9,6 +9,7 @@ from wok.config import Config
 from wok.errors import WokError
 from wok.git import GitError, git
 from wok.repo import Repo, submodule_paths, truncate_subject
+from wok.ui import run_section
 
 
 def lock(wok_config: Config, umbrella: Repo, stdout: TextIO) -> None:
@@ -27,8 +28,14 @@ async def _lock(wok_config: Config, umbrella: Repo, stdout: TextIO) -> None:
         return
 
     message = await _lock_message(umbrella)
+
+    async def commit() -> None:
+        await git(
+            ["commit", "-F", "-"], umbrella.work_dir, input_text=message, show=True
+        )
+
     try:
-        await git(["commit", "-F", "-"], umbrella.work_dir, input_text=message)
+        await run_section("umbrella", commit)
     except GitError as exc:
         raise WokError(f"Cannot lock workspace in `{umbrella.work_dir}`") from exc
     stdout.write("Locked submodule state\n")
@@ -68,8 +75,14 @@ async def stage_and_commit(umbrella: Repo, message: str) -> bool:
     changed = await _stage_submodules(umbrella)
     if not changed:
         return False
+
+    async def commit() -> None:
+        await git(
+            ["commit", "-F", "-"], umbrella.work_dir, input_text=message, show=True
+        )
+
     try:
-        await git(["commit", "-F", "-"], umbrella.work_dir, input_text=message)
+        await run_section("umbrella", commit)
     except GitError as exc:
         raise WokError(f"Cannot commit workspace in `{umbrella.work_dir}`") from exc
     return True

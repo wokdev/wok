@@ -15,6 +15,7 @@ from rich.spinner import Spinner
 from rich.text import Text
 
 from wok.runtime import disable_prompt, inherit_tty
+from wok.runtime import interactive as runtime_interactive
 
 T = TypeVar("T")
 R = TypeVar("R")
@@ -90,24 +91,27 @@ async def run_parallel(
     jobs: int,
     *,
     label: Callable[[T], str] = str,
+    interactive: bool | None = None,
 ) -> list[R | BaseException]:
     """Run `fn` over items with a semaphore.
 
     Results stay in input order. A terminal shows Rich sections; otherwise each
-    repo prints one plain block as it finishes. `-j1` inherits the terminal.
+    repo prints one plain block as it finishes. Explicit `-j1` streams actions
+    under a `== repo ==` header instead of using sections.
     """
     jobs = max(1, jobs)
+    stream = runtime_interactive() if interactive is None else interactive
     semaphore = asyncio.Semaphore(jobs)
-    inherit = jobs == 1
-    prompt_off = jobs > 1
-    use_live = prompt_off and sys.stderr.isatty()
+    use_live = not stream and sys.stderr.isatty()
     sections = [Section(label(item)) for item in items]
 
     async def one(item: T, section: Section) -> R:
         async with semaphore:
-            token_section = section_var.set(None if inherit else section)
-            token_inherit = inherit_tty.set(inherit)
-            token_prompt = disable_prompt.set(prompt_off)
+            if stream:
+                print(f"== {section.name} ==", file=sys.stderr, flush=True)
+            token_section = section_var.set(None if stream else section)
+            token_inherit = inherit_tty.set(stream)
+            token_prompt = disable_prompt.set(not stream)
             try:
                 return await fn(item)
             except Exception as exc:
@@ -119,7 +123,7 @@ async def run_parallel(
                 section_var.reset(token_section)
                 inherit_tty.reset(token_inherit)
                 disable_prompt.reset(token_prompt)
-                if not use_live and not inherit:
+                if not use_live and not stream:
                     _print_block(section)
 
     async def gather() -> list[R | BaseException]:
@@ -160,3 +164,16 @@ async def run_parallel(
             if log:
                 print(log, file=sys.stderr)
     return results
+
+
+async def run_section(name: str, fn: Callable[[], Awaitable[R]]) -> R:
+    """Run one unit of work in its own section and return its result."""
+
+    async def call(_item: str) -> R:
+        return await fn()
+
+    results = await run_parallel([name], call, 1)
+    result = results[0]
+    if isinstance(result, BaseException):
+        raise result
+    return result

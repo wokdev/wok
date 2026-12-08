@@ -14,7 +14,7 @@ from wok.errors import WokError
 from wok.git import GitError, git
 from wok.repo import Repo, current_branch, is_worktree_clean, submodule_paths
 from wok.runtime import resolve_jobs
-from wok.ui import run_parallel
+from wok.ui import run_parallel, run_section
 
 
 class SwitchResult(Enum):
@@ -188,7 +188,7 @@ async def _switch_one(umbrella: Repo, item: PlanItem, create: bool) -> SwitchRes
         raise WokError(
             f"Branch '{item.branch}' does not exist and --create not specified"
         )
-    await git(["switch", "-c", item.branch], subrepo.work_dir)
+    await git(["switch", "-c", item.branch], subrepo.work_dir, show=True)
     subrepo.head = item.branch
     return SwitchResult.CREATED
 
@@ -216,8 +216,14 @@ async def _lock_switched(
     if not output.strip():
         return
     message = await _switch_message(umbrella, plan)
+
+    async def commit() -> None:
+        await git(
+            ["commit", "-F", "-"], umbrella.work_dir, input_text=message, show=True
+        )
+
     try:
-        await git(["commit", "-F", "-"], umbrella.work_dir, input_text=message)
+        await run_section("umbrella", commit)
     except GitError as exc:
         raise WokError(
             f"Cannot lock switched workspace in `{umbrella.work_dir}`"

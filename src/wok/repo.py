@@ -74,11 +74,11 @@ class Repo:
         return None
 
     async def switch(self, branch: str) -> None:
-        await git(["switch", branch], self.work_dir)
+        await git(["switch", branch], self.work_dir, show=True)
         self.head = await current_branch(self.work_dir)
 
     async def switch_force(self, branch: str) -> None:
-        await git(["switch", "--discard-changes", branch], self.work_dir)
+        await git(["switch", "--discard-changes", branch], self.work_dir, show=True)
         self.head = await current_branch(self.work_dir)
 
     async def checkout_path_from_head(self, path: Path) -> None:
@@ -121,16 +121,17 @@ class Repo:
             return
         remote_name = await remote_name_for_branch(self.work_dir, branch)
         if await remote_exists(self.work_dir, remote_name):
-            await git(["fetch", "--progress", remote_name], self.work_dir)
+            await git(["fetch", "--progress", remote_name], self.work_dir, show=True)
         if await remote_branch_exists(self.work_dir, remote_name, branch):
             await git(
                 ["switch", "-c", branch, "--track", f"{remote_name}/{branch}"],
                 self.work_dir,
+                show=True,
             )
             self.head = branch
             return
         if create_at_head:
-            await git(["switch", "-c", branch], self.work_dir)
+            await git(["switch", "-c", branch], self.work_dir, show=True)
             self.head = branch
             return
         raise WokError(f"Branch '{branch}' does not exist and --create not specified")
@@ -142,7 +143,9 @@ class Repo:
         if tracking is None or not await remote_exists(self.work_dir, tracking.remote):
             return
         try:
-            await git(["fetch", "--progress", tracking.remote], self.work_dir)
+            await git(
+                ["fetch", "--progress", tracking.remote], self.work_dir, show=True
+            )
         except GitError as exc:
             raise WokError(
                 f"Failed to fetch from remote '{tracking.remote}' "
@@ -161,7 +164,7 @@ class Repo:
         else:
             pull_args = ["pull", "--no-rebase", "--no-edit", "--progress"]
         try:
-            await git(pull_args, self.work_dir)
+            await git(pull_args, self.work_dir, show=True)
         except GitError as exc:
             if await has_conflict(self.work_dir):
                 return MergeResult.CONFLICTS
@@ -258,7 +261,7 @@ async def _init_path(work_dir: Path, configured: Path) -> None:
     first = configured.parts[0]
     if not await _is_submodule(work_dir, first):
         return
-    await git(["submodule", "update", "--init", "--", first], work_dir)
+    await git(["submodule", "update", "--init", "--", first], work_dir, show=True)
     rest = Path(*configured.parts[1:])
     if rest.parts:
         await _init_path(work_dir / first, rest)

@@ -12,7 +12,7 @@ from wok.errors import WokError
 from wok.git import GitError, git
 from wok.repo import MergeResult, Repo
 from wok.runtime import resolve_jobs
-from wok.ui import run_parallel
+from wok.ui import run_parallel, run_section
 
 
 @dataclass
@@ -79,9 +79,13 @@ async def _update(
             updated.append((result.name, result.branch, result.commit))
 
     if include_umbrella:
-        umbrella_line = await _update_repo(
-            umbrella, umbrella.head, "umbrella", allow_dirty=True
-        )
+
+        async def pull_umbrella() -> UpdateLine:
+            return await _update_repo(
+                umbrella, umbrella.head, "umbrella", allow_dirty=True
+            )
+
+        umbrella_line = await run_section("umbrella", pull_umbrella)
         stdout.write(umbrella_line.text + "\n")
         saw_conflicts = saw_conflicts or umbrella_line.conflicts
 
@@ -102,7 +106,13 @@ async def _update(
         stdout.write("No submodule updates detected; nothing to commit\n")
         return
     message = await _update_message(umbrella, updated)
-    await git(["commit", "-F", "-"], umbrella.work_dir, input_text=message)
+
+    async def commit_umbrella() -> None:
+        await git(
+            ["commit", "-F", "-"], umbrella.work_dir, input_text=message, show=True
+        )
+
+    await run_section("umbrella", commit_umbrella)
     stdout.write("Updated submodule state committed\n")
 
 

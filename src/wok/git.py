@@ -49,13 +49,19 @@ async def git(
     input_text: str | None = None,
     extra_env: Mapping[str, str] | None = None,
     check: bool = True,
+    show: bool = False,
 ) -> str:
-    """Run git and return merged stdout/stderr."""
+    """Run git and return merged stdout/stderr.
+
+    `show=False` captures output for the caller only. `show=True` feeds the
+    current section, or stderr when the user asked for a single job.
+    """
     code, output = await run_cmd(
         ["git", *args],
         cwd,
         input_text=input_text,
         extra_env=extra_env,
+        show=show,
     )
     if check and code != 0:
         raise GitError(["git", *args], cwd, _tail(output), code)
@@ -67,7 +73,7 @@ async def git_lfs(args: Sequence[str], cwd: Path) -> str:
     argv = ["git", "lfs", *args]
     if shutil.which("git-lfs") is None:
         raise GitError(argv, cwd, lfs_missing_message(cwd), 127)
-    code, output = await run_cmd(argv, cwd)
+    code, output = await run_cmd(argv, cwd, show=True)
     if code != 0:
         raise GitError(argv, cwd, _tail(output), code)
     return output
@@ -78,9 +84,10 @@ async def git_raw(
     cwd: Path,
     *,
     extra_env: Mapping[str, str] | None = None,
+    show: bool = False,
 ) -> tuple[int, str]:
     """Run git and return the exit code without raising."""
-    return await run_cmd(["git", *args], cwd, extra_env=extra_env)
+    return await run_cmd(["git", *args], cwd, extra_env=extra_env, show=show)
 
 
 async def run_cmd(
@@ -89,28 +96,34 @@ async def run_cmd(
     *,
     input_text: str | None = None,
     extra_env: Mapping[str, str] | None = None,
+    show: bool = False,
 ) -> tuple[int, str]:
-    """Run a command, streaming progress into the current section."""
+    """Run a command, optionally streaming an action into the current section.
+
+    Queries (`show=False`) are captured and never written to a section or the
+    terminal. Actions (`show=True`) feed the current section, or stderr when
+    the user explicitly asked for one job.
+    """
     env = os.environ.copy()
     if extra_env:
         env.update({key: value for key, value in extra_env.items()})
     if disable_prompt.get():
         env["GIT_TERMINAL_PROMPT"] = "0"
 
-    section = section_var.get()
-    # -j1 keeps stdin attached so git can prompt, but stdout is always captured
-    # so callers can parse refs, config, and status. Chunks are also copied to
-    # the terminal when nothing else is collecting a per-repo section.
-    inherit = inherit_tty.get() and input_text is None and section is None
+    section = section_var.get() if show else None
+    # Explicit -j1 streams action output. Stdin stays a pipe when the caller
+    # supplies input, such as a commit message.
+    stream = show and inherit_tty.get() and section is None
+    inherit_stdin = stream and input_text is None
     process = await asyncio.create_subprocess_exec(
         *argv,
         cwd=cwd,
         env=env,
-        stdin=None if inherit else asyncio.subprocess.PIPE,
+        stdin=None if inherit_stdin else asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
     )
-    output, code = await _communicate(process, input_text, section, tee=inherit)
+    output, code = await _communicate(process, input_text, section, tee=stream)
     return code, output
 
 
