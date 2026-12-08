@@ -11,7 +11,7 @@ from typing import TextIO
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
 from wok.errors import WokError
-from wok.git import GitError, git, git_action, git_raw
+from wok.git import GitError, git_action, git_raw, push_up_to_date
 from wok.repo import (
     Repo,
     describe_head,
@@ -338,25 +338,10 @@ async def _push_tags(repo: Repo) -> TagPushResult:
     tags = await list_tags(repo.work_dir)
     if not tags:
         return TagPushResult.SKIPPED
-    code, output = await git_raw(["ls-remote", "--tags", remote], repo.work_dir)
-    remote_tags: dict[str, str] = {}
-    if code == 0:
-        for line in output.splitlines():
-            if not line.strip():
-                continue
-            oid, ref = line.split(maxsplit=1)
-            if ref.startswith("refs/tags/") and not ref.endswith("^{}"):
-                remote_tags[ref] = oid
-    refspecs: list[str] = []
-    for name, _stamp in tags:
-        refname = f"refs/tags/{name}"
-        local_oid = (await git(["rev-parse", refname], repo.work_dir)).strip()
-        if remote_tags.get(refname) == local_oid:
-            continue
-        refspecs.append(f"{refname}:{refname}")
-    if not refspecs:
+    args = ["push", "--porcelain", remote, "--tags"]
+    output = await git_action(args, repo.work_dir, capture_stdout=True)
+    if push_up_to_date(output, ["git", *args], repo.work_dir):
         return TagPushResult.SKIPPED
-    await git_action(["push", remote, *refspecs], repo.work_dir)
     return TagPushResult.PUSHED
 
 

@@ -5,6 +5,7 @@ import io
 import sys
 
 from rich.spinner import Spinner
+from rich.style import Style
 from rich.text import Text
 
 from wok.ui import Section, Summary, _render, run_parallel
@@ -175,3 +176,22 @@ def test_progress_in_split_chunks() -> None:
     section.feed("0%\r")
     assert section.display_lines() == ["Writing 50%"]
     assert section.full_log() == "Writing 50%"
+
+
+def test_render_keeps_ansi_colors_without_escape_characters() -> None:
+    section = Section("sub")
+    section.feed("\x1b[31mremote: boom\x1b[m\x1b[K\n")
+    assert section.lines == ["\x1b[31mremote: boom\x1b[m"]
+    rendered = _render([section]).renderables[1]
+    assert isinstance(rendered, Text)
+    assert rendered.plain == "  remote: boom"
+    assert "\x1b" not in rendered.plain
+    styles = [span.style for span in rendered.spans]
+    assert all(isinstance(style, Style) for style in styles)
+    colors = [
+        style.color.number
+        for style in styles
+        if isinstance(style, Style) and style.color
+    ]
+    assert colors == [1]
+    assert rendered.spans[0].start == 2

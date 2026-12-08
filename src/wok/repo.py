@@ -449,15 +449,6 @@ async def pointer_oid(work_dir: Path, path: Path) -> str | None:
     return None
 
 
-async def ls_remote_head(work_dir: Path, remote: str, branch: str) -> str | None:
-    code, output = await git_raw(
-        ["ls-remote", "--heads", remote, f"refs/heads/{branch}"], work_dir
-    )
-    if code != 0 or not output.strip():
-        return None
-    return output.split()[0]
-
-
 async def list_tags(work_dir: Path) -> list[tuple[str, int | None]]:
     code, output = await git_raw(
         [

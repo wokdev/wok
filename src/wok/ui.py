@@ -56,7 +56,7 @@ class Section:
 
     def feed(self, text: str) -> None:
         """Treat each carriage return as an update to the current line."""
-        self._current += text
+        self._current += text.replace("\x1b[K", "")
         while "\n" in self._current or "\r" in self._current:
             newline = self._current.find("\n")
             carriage = self._current.find("\r")
@@ -88,12 +88,17 @@ class Section:
         return "\n".join(visible)
 
 
+def _log_line(line: str) -> Text:
+    """Indent a log line and keep the colors the tool emitted."""
+    return Text("  ") + Text.from_ansi(line)
+
+
 def _render(sections: Sequence[Section]) -> Group:
     renderables: list[Spinner | Text] = []
     for section in sections:
         if not section.done:
             renderables.append(section.spinner)
-            renderables.extend(Text(f"  {line}") for line in section.display_lines())
+            renderables.extend(_log_line(line) for line in section.display_lines())
             continue
         text = section.summary.text if section.summary is not None else None
         if section.ok:
@@ -102,7 +107,7 @@ def _render(sections: Sequence[Section]) -> Group:
             continue
         title = f"✗ {section.name}" if text is None else f"✗ {section.name}: {text}"
         renderables.append(Text(title, style="red"))
-        renderables.extend(Text(f"  {line}") for line in section.display_lines())
+        renderables.extend(_log_line(line) for line in section.display_lines())
     return Group(*renderables)
 
 

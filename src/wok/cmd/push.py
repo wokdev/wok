@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import sys
 from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
@@ -13,17 +12,15 @@ from typing import TextIO
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
 from wok.errors import WokError
-from wok.git import GitError, git_action
+from wok.git import GitError, git_action, push_up_to_date
 from wok.repo import (
     Repo,
     local_branch_exists,
-    ls_remote_head,
     remote_exists,
     remote_name_for_branch,
-    rev_parse,
 )
 from wok.runtime import resolve_jobs
-from wok.ui import Summary, run_parallel, run_section, section_var
+from wok.ui import Summary, run_parallel, run_section
 
 
 class PushResult(Enum):
@@ -131,40 +128,17 @@ async def _push_repo(repo: Repo, branch: str, set_upstream: bool) -> PushResult:
         return PushResult.NO_REMOTE
     if not await local_branch_exists(repo.work_dir, branch):
         raise WokError(f"Branch '{branch}' does not exist locally")
-    local = await rev_parse(repo.work_dir, f"refs/heads/{branch}")
-    try:
-        remote_oid = await ls_remote_head(repo.work_dir, remote, branch)
-    except GitError as exc:
-        _warn(f"Warning: Could not check remote state: {exc}")
-        remote_oid = None
-        local = ""
-    if remote_oid is not None and remote_oid == local:
-        return PushResult.UP_TO_DATE
     await repo.lfs_push_if_needed(remote, branch)
-    args = ["push"]
+    args = ["push", "--porcelain"]
     if set_upstream:
         args.append("--set-upstream")
     args.extend([remote, f"{branch}:refs/heads/{branch}"])
-    try:
-        await git_action(args, repo.work_dir)
-    except GitError as exc:
-        text = str(exc).lower()
-        if "up to date" in text or "up-to-date" in text:
-            return PushResult.UP_TO_DATE
-        raise
+    output = await git_action(args, repo.work_dir, capture_stdout=True)
+    if push_up_to_date(output, ["git", *args], repo.work_dir):
+        return PushResult.UP_TO_DATE
     if set_upstream:
         return PushResult.UPSTREAM
     return PushResult.PUSHED
-
-
-def _warn(message: str) -> None:
-    text = message if message.endswith("\n") else f"{message}\n"
-    section = section_var.get()
-    if section is not None:
-        section.feed(text)
-        return
-    sys.stderr.write(text)
-    sys.stderr.flush()
 
 
 def _summary(

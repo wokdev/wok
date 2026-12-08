@@ -190,6 +190,40 @@ def test_tag_push_to_bare_remote(repo_sample) -> None:
     assert "refs/tags/v1.0.0" in git(["ls-remote", "--tags", "origin"], sample.root)
 
 
+def test_tag_push_twice_reports_nothing_to_push(repo_sample) -> None:
+    sample = repo_sample([], "empty.toml")
+    remote = sample.root / "origin.git"
+    git(["init", "--bare", remote.name], sample.root)
+    git(["remote", "add", "origin", str(remote)], sample.root)
+    git(["push", "-u", "origin", "main"], sample.root)
+    git(["tag", "v1.0.0"], sample.root)
+    config = Config.load(sample.config_path())
+    first, second = StringIO(), StringIO()
+    tag_push(config, sample.repo(), first, False, True, [])
+    tag_push(config, sample.repo(), second, False, True, [])
+    assert "- 'umbrella': pushed tags" in first.getvalue()
+    assert "- 'umbrella': no tags to push" in second.getvalue()
+
+
+def test_tag_push_diverged_remote_tag_fails(repo_sample) -> None:
+    sample = repo_sample([], "empty.toml")
+    remote = sample.root / "origin.git"
+    git(["init", "--bare", remote.name], sample.root)
+    git(["remote", "add", "origin", str(remote)], sample.root)
+    git(["push", "-u", "origin", "main"], sample.root)
+    git(["tag", "v1.0.0"], sample.root)
+    git(["push", "origin", "v1.0.0"], sample.root)
+    (sample.root / "NEW.md").write_text("new\n")
+    git(["add", "NEW.md"], sample.root)
+    git(["commit", "-m", "new"], sample.root)
+    git(["tag", "-f", "v1.0.0"], sample.root)
+    output = StringIO()
+    tag_push(Config.load(sample.config_path()), sample.repo(), output, False, True, [])
+    text = output.getvalue()
+    assert "failed to push tags" in text
+    assert "no tags to push" not in text
+
+
 def test_tag_push_nothing_to_push(repo_sample) -> None:
     sample = repo_sample([], "empty.toml")
     remote = sample.root / "origin.git"
