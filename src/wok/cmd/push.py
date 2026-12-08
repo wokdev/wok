@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sys
+from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 from typing import TextIO
@@ -21,7 +23,7 @@ from wok.repo import (
     rev_parse,
 )
 from wok.runtime import resolve_jobs
-from wok.ui import run_parallel, run_section, section_var
+from wok.ui import Summary, run_parallel, run_section, section_var
 
 
 class PushResult(Enum):
@@ -80,27 +82,28 @@ async def _push(
             raise WokError(f"Cannot find submodule at `{config_repo.path}`")
         return await _push_repo(subrepo, target_branch, set_upstream)
 
-    results = await run_parallel(
+    await run_parallel(
         selected,
         push_one,
         resolve_jobs(len(selected) or 1),
         label=lambda config_repo: config_repo.path.as_posix(),
+        summary=_summary(target_branch),
+        out=stdout,
     )
-    for config_repo, result in zip(selected, results, strict=True):
-        _write_result(stdout, config_repo.path.as_posix(), target_branch, result)
 
     if include_umbrella:
 
         async def push_umbrella() -> PushResult:
             return await _push_repo(umbrella, target_branch, set_upstream)
 
-        try:
-            umbrella_result: PushResult | BaseException = await run_section(
-                "umbrella", push_umbrella
+        summarize = _summary(target_branch)
+        with contextlib.suppress(GitError, WokError):
+            await run_section(
+                "umbrella",
+                push_umbrella,
+                summary=lambda result: summarize(None, result),
+                out=stdout,
             )
-        except (GitError, WokError) as exc:
-            umbrella_result = exc
-        _write_result(stdout, "umbrella", target_branch, umbrella_result)
 
     stdout.write(f"Successfully processed {total} repositories\n")
 
@@ -164,20 +167,18 @@ def _warn(message: str) -> None:
     sys.stderr.flush()
 
 
-def _write_result(
-    stdout: TextIO,
-    name: str,
+def _summary(
     branch: str,
-    result: PushResult | BaseException,
-) -> None:
-    if isinstance(result, BaseException):
-        stdout.write(f"- '{name}': failed to push to '{branch}' - {result}\n")
-        return
-    if result is PushResult.PUSHED:
-        stdout.write(f"- '{name}': pushed to '{branch}'\n")
-    elif result is PushResult.UPSTREAM:
-        stdout.write(f"- '{name}': pushed to '{branch}' and set upstream\n")
-    elif result is PushResult.UP_TO_DATE:
-        stdout.write(f"- '{name}': already up to date\n")
-    else:
-        stdout.write(f"- '{name}': no remote configured, skipping\n")
+) -> Callable[[object, PushResult | BaseException], Summary]:
+    def summarize(_item: object, result: PushResult | BaseException) -> Summary:
+        if isinstance(result, BaseException):
+            return Summary(f"failed to push to '{branch}' - {result}", ok=False)
+        if result is PushResult.PUSHED:
+            return Summary(f"pushed to '{branch}'")
+        if result is PushResult.UPSTREAM:
+            return Summary(f"pushed to '{branch}' and set upstream")
+        if result is PushResult.UP_TO_DATE:
+            return Summary("already up to date")
+        return Summary("no remote configured, skipping")
+
+    return summarize

@@ -14,7 +14,7 @@ from wok.errors import WokError
 from wok.git import GitError, git, git_action
 from wok.repo import Repo, current_branch, is_worktree_clean, submodule_paths
 from wok.runtime import resolve_jobs
-from wok.ui import run_parallel, run_section
+from wok.ui import Summary, run_parallel, run_section
 
 
 class SwitchResult(Enum):
@@ -85,30 +85,22 @@ async def _switch(
         lambda item: _switch_one(umbrella, item, create),
         resolve_jobs(len(plan)),
         label=lambda item: item.config_repo.path.as_posix(),
+        summary=_summary,
+        out=stdout,
     )
 
     config_updated = False
     submodule_changed = False
-    lines: list[str] = []
     for item, result in zip(plan, results, strict=True):
-        name = item.config_repo.path.as_posix()
         if isinstance(result, BaseException):
-            lines.append(f"- '{name}': failed to switch to '{item.branch}' - {result}")
             continue
         if item.forced:
             config_updated = (
                 wok_config.set_repo_head(item.config_repo.path, branch_name)
                 or config_updated
             )
-        if result is SwitchResult.SWITCHED:
-            lines.append(f"- '{name}': switched to '{item.branch}'")
+        if result is not SwitchResult.ALREADY:
             submodule_changed = True
-        elif result is SwitchResult.CREATED:
-            lines.append(f"- '{name}': created and switched to '{item.branch}'")
-            submodule_changed = True
-        else:
-            lines.append(f"- '{name}': already on '{item.branch}'")
-    stdout.write("".join(f"{line}\n" for line in lines))
 
     if config_updated:
         wok_config.save(config_path)
@@ -121,6 +113,16 @@ async def _switch(
         stdout.write("No workspace changes detected; skipping lock\n")
         stdout.write(f"Successfully processed {len(plan)} repositories\n")
     return config_updated
+
+
+def _summary(item: PlanItem, result: SwitchResult | BaseException) -> Summary:
+    if isinstance(result, BaseException):
+        return Summary(f"failed to switch to '{item.branch}' - {result}", ok=False)
+    if result is SwitchResult.SWITCHED:
+        return Summary(f"switched to '{item.branch}'")
+    if result is SwitchResult.CREATED:
+        return Summary(f"created and switched to '{item.branch}'")
+    return Summary(f"already on '{item.branch}'")
 
 
 async def _plan(

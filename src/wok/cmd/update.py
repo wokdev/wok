@@ -12,7 +12,7 @@ from wok.errors import WokError
 from wok.git import GitError, git, git_action
 from wok.repo import MergeResult, Repo
 from wok.runtime import resolve_jobs
-from wok.ui import run_parallel, run_section
+from wok.ui import Summary, run_parallel, run_section
 
 
 @dataclass
@@ -23,6 +23,7 @@ class UpdateLine:
     name: str
     branch: str
     commit: str
+    skipped: bool = False
 
 
 def update(
@@ -51,12 +52,13 @@ async def _update(
         branch = umbrella.head if not config_repo.head.strip() else config_repo.head
         if subrepo is None:
             return UpdateLine(
-                f"- '{label}': skipped '{branch}': missing submodule",
+                f"skipped '{branch}': missing submodule",
                 False,
                 False,
                 label,
                 branch,
                 "",
+                skipped=True,
             )
         return await _update_repo(subrepo, branch, label, allow_dirty=False)
 
@@ -65,6 +67,8 @@ async def _update(
         update_sub,
         resolve_jobs(len(selected) or 1),
         label=lambda config_repo: config_repo.path.as_posix(),
+        summary=_summary,
+        out=stdout,
     )
     saw_updates = False
     saw_conflicts = False
@@ -72,7 +76,6 @@ async def _update(
     for result in results:
         if isinstance(result, BaseException):
             raise result
-        stdout.write(result.text + "\n")
         saw_updates = saw_updates or result.updated
         saw_conflicts = saw_conflicts or result.conflicts
         if result.updated:
@@ -85,8 +88,12 @@ async def _update(
                 umbrella, umbrella.head, "umbrella", allow_dirty=True
             )
 
-        umbrella_line = await run_section("umbrella", pull_umbrella)
-        stdout.write(umbrella_line.text + "\n")
+        umbrella_line = await run_section(
+            "umbrella",
+            pull_umbrella,
+            summary=lambda line: _summary(None, line),
+            out=stdout,
+        )
         saw_conflicts = saw_conflicts or umbrella_line.conflicts
 
     if saw_conflicts:
@@ -114,6 +121,12 @@ async def _update(
     stdout.write("Updated submodule state committed\n")
 
 
+def _summary(_item: object, result: UpdateLine | BaseException) -> Summary | None:
+    if isinstance(result, BaseException):
+        return None
+    return Summary(result.text, ok=not (result.conflicts or result.skipped))
+
+
 async def _update_repo(
     repo: Repo, branch: str, label: str, *, allow_dirty: bool
 ) -> UpdateLine:
@@ -125,29 +138,32 @@ async def _update_repo(
             await repo.ensure_on_branch(branch)
     except (WokError, GitError) as exc:
         return UpdateLine(
-            f"- '{label}': skipped '{branch}': {exc}", False, False, label, branch, ""
+            f"skipped '{branch}': {exc}",
+            False,
+            False,
+            label,
+            branch,
+            "",
+            skipped=True,
         )
 
     result = await repo.pull(branch)
     commit = await repo.head_commit()
     short = commit[:8]
     if result is MergeResult.UP_TO_DATE:
-        text = f"- '{label}': already up to date on '{branch}' ({short})"
+        text = f"already up to date on '{branch}' ({short})"
         updated = False
     elif result is MergeResult.FAST_FORWARD:
-        text = f"- '{label}': fast-forwarded '{branch}' to {short}"
+        text = f"fast-forwarded '{branch}' to {short}"
         updated = True
     elif result is MergeResult.MERGED:
-        text = f"- '{label}': merged '{branch}' to {short}"
+        text = f"merged '{branch}' to {short}"
         updated = True
     elif result is MergeResult.REBASED:
-        text = f"- '{label}': rebased '{branch}' to {short}"
+        text = f"rebased '{branch}' to {short}"
         updated = True
     else:
-        text = (
-            f"- '{label}': merge conflicts in '{branch}' ({short}), "
-            "manual resolution required"
-        )
+        text = f"merge conflicts in '{branch}' ({short}), manual resolution required"
         return UpdateLine(text, False, True, label, branch, commit)
     return UpdateLine(text, updated, False, label, branch, commit)
 

@@ -7,7 +7,7 @@ import contextlib
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from contextvars import ContextVar
-from typing import TypeVar
+from typing import NamedTuple, TextIO, TypeVar
 
 from rich.console import Console, Group
 from rich.live import Live
@@ -25,6 +25,17 @@ section_var: ContextVar[Section | None] = ContextVar("wok_section", default=None
 _VISIBLE_LINES = 8
 
 
+class Summary(NamedTuple):
+    """One-line outcome of a repository's work.
+
+    `ok=False` marks results that are not exceptions but are still bad, such as
+    merge conflicts or skipped repositories.
+    """
+
+    text: str
+    ok: bool = True
+
+
 class Section:
     """Rolling log for one repository."""
 
@@ -35,7 +46,12 @@ class Section:
         self.done = False
         self.ok = True
         self.error: BaseException | None = None
+        self.summary: Summary | None = None
         self.spinner = Spinner("dots", text=name)
+
+    @property
+    def failed(self) -> bool:
+        return not self.ok
 
     def feed(self, text: str) -> None:
         """Treat each carriage return as an update to the current line."""
@@ -65,21 +81,23 @@ class Section:
 def _render(sections: Sequence[Section]) -> Group:
     renderables: list[Spinner | Text] = []
     for section in sections:
-        if section.done and section.ok:
-            renderables.append(Text(f"✓ {section.name}"))
-            continue
-        if section.done:
-            renderables.append(Text(f"✗ {section.name}", style="red"))
-        else:
+        if not section.done:
             renderables.append(section.spinner)
+            renderables.extend(Text(f"  {line}") for line in section.display_lines())
+            continue
+        text = section.summary.text if section.summary is not None else None
+        if section.ok:
+            if text is not None:
+                renderables.append(Text(f"✓ {section.name}: {text}"))
+            continue
+        title = f"✗ {section.name}" if text is None else f"✗ {section.name}: {text}"
+        renderables.append(Text(title, style="red"))
         renderables.extend(Text(f"  {line}") for line in section.display_lines())
-    if not renderables:
-        renderables.append(Text(""))
     return Group(*renderables)
 
 
 def _print_block(section: Section) -> None:
-    status = "ok" if section.ok else "failed"
+    status = "failed" if section.failed else "ok"
     print(f"== {section.name} ({status}) ==", file=sys.stderr)
     log = section.full_log()
     if log:
@@ -93,12 +111,18 @@ async def run_parallel(
     *,
     label: Callable[[T], str] = str,
     interactive: bool | None = None,
+    summary: Callable[[T, R | BaseException], Summary | None] | None = None,
+    out: TextIO | None = None,
 ) -> list[R | BaseException]:
     """Run `fn` over items with a semaphore.
 
     Results stay in input order. A terminal shows Rich sections; otherwise each
     repo prints one plain block as it finishes. Explicit `-j1` streams actions
     under a `== repo ==` header instead of using sections.
+
+    `summary` turns each result into a one-line outcome. Live sections collapse
+    into it. When `out` is given, every outcome is also written there as
+    `- 'name': text` in input order, unless Live is used and `out` is a terminal.
     """
     jobs = max(1, jobs)
     stream = runtime_interactive() if interactive is None else interactive
@@ -114,11 +138,17 @@ async def run_parallel(
             token_inherit = inherit_tty.set(stream)
             token_prompt = disable_prompt.set(not stream)
             try:
-                return await fn(item)
+                result = await fn(item)
             except Exception as exc:
                 section.ok = False
                 section.error = exc
+                section.summary = summary(item, exc) if summary else None
                 raise
+            else:
+                section.summary = summary(item, result) if summary else None
+                if section.summary is not None and not section.summary.ok:
+                    section.ok = False
+                return result
             finally:
                 section.done = True
                 section_var.reset(token_section)
@@ -137,7 +167,9 @@ async def run_parallel(
         )
 
     if not use_live:
-        return await gather()
+        results = await gather()
+        _write_summaries(sections, out, suppress=False)
+        return results
 
     console = Console(file=sys.stderr, force_terminal=True)
     with Live(_render(sections), console=console, refresh_per_second=8) as live:
@@ -157,23 +189,43 @@ async def run_parallel(
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+        live.transient = not any(
+            section.summary is not None or not section.ok for section in sections
+        )
         live.update(_render(sections))
 
-    for section in sections:
-        if not section.ok:
-            log = section.full_log()
-            if log:
-                print(log, file=sys.stderr)
+    _write_summaries(sections, out, suppress=out is not None and out.isatty())
     return results
 
 
-async def run_section(name: str, fn: Callable[[], Awaitable[R]]) -> R:
+def _write_summaries(
+    sections: Sequence[Section], out: TextIO | None, *, suppress: bool
+) -> None:
+    if out is None or suppress:
+        return
+    for section in sections:
+        if section.summary is not None:
+            out.write(f"- '{section.name}': {section.summary.text}\n")
+
+
+async def run_section(
+    name: str,
+    fn: Callable[[], Awaitable[R]],
+    *,
+    summary: Callable[[R | BaseException], Summary | None] | None = None,
+    out: TextIO | None = None,
+) -> R:
     """Run one unit of work in its own section and return its result."""
 
     async def call(_item: str) -> R:
         return await fn()
 
-    results = await run_parallel([name], call, 1)
+    def one_summary(_item: str, result: R | BaseException) -> Summary | None:
+        return summary(result) if summary else None
+
+    results = await run_parallel(
+        [name], call, 1, summary=one_summary if summary else None, out=out
+    )
     result = results[0]
     if isinstance(result, BaseException):
         raise result

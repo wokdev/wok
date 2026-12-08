@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from enum import Enum
 from pathlib import Path
 from typing import TextIO
@@ -21,7 +22,7 @@ from wok.repo import (
     remote_name_for_branch,
 )
 from wok.runtime import resolve_jobs
-from wok.ui import run_parallel
+from wok.ui import Summary, run_parallel
 
 
 class TagResult(Enum):
@@ -234,27 +235,29 @@ async def _tag_create(
             raise WokError(f"Cannot find submodule at `{name}`")
         return await _create_tag(repo, tag_name, sign, message)
 
-    results = await run_parallel(
+    await run_parallel(
         items,
         create_one,
         1 if sign else resolve_jobs(max(1, len(items))),
         label=_target_name,
         interactive=True if sign else None,
+        summary=_summary_create(tag_name),
+        out=stdout,
     )
-    for (name, _repo), result in zip(items, results, strict=True):
-        _write_create(stdout, name, tag_name, result)
     stdout.write(f"Successfully processed {total} repositories\n")
 
 
-def _write_create(
-    stdout: TextIO, name: str, tag_name: str, result: TagResult | BaseException
-) -> None:
-    if isinstance(result, BaseException):
-        stdout.write(f"- '{name}': failed to create tag '{tag_name}' - {result}\n")
-    elif result is TagResult.CREATED:
-        stdout.write(f"- '{name}': created tag '{tag_name}'\n")
-    else:
-        stdout.write(f"- '{name}': tag '{tag_name}' already exists\n")
+def _summary_create(
+    tag_name: str,
+) -> Callable[[object, TagResult | BaseException], Summary]:
+    def summarize(_item: object, result: TagResult | BaseException) -> Summary:
+        if isinstance(result, BaseException):
+            return Summary(f"failed to create tag '{tag_name}' - {result}", ok=False)
+        if result is TagResult.CREATED:
+            return Summary(f"created tag '{tag_name}'")
+        return Summary(f"tag '{tag_name}' already exists")
+
+    return summarize
 
 
 async def _create_tag(
@@ -303,26 +306,23 @@ async def _tag_push(
             raise WokError(f"Cannot find submodule at `{name}`")
         return await _push_tags(repo)
 
-    results = await run_parallel(
+    await run_parallel(
         items,
         push_one,
         resolve_jobs(max(1, len(items))),
         label=_target_name,
+        summary=_summary_push,
+        out=stdout,
     )
-    for (name, _repo), result in zip(items, results, strict=True):
-        _write_push(stdout, name, result)
     stdout.write(f"Successfully processed {total} repositories\n")
 
 
-def _write_push(
-    stdout: TextIO, name: str, result: TagPushResult | BaseException
-) -> None:
+def _summary_push(_item: object, result: TagPushResult | BaseException) -> Summary:
     if isinstance(result, BaseException):
-        stdout.write(f"- '{name}': failed to push tags - {result}\n")
-    elif result is TagPushResult.PUSHED:
-        stdout.write(f"- '{name}': pushed tags\n")
-    else:
-        stdout.write(f"- '{name}': no tags to push\n")
+        return Summary(f"failed to push tags - {result}", ok=False)
+    if result is TagPushResult.PUSHED:
+        return Summary("pushed tags")
+    return Summary("no tags to push")
 
 
 async def _push_tags(repo: Repo) -> TagPushResult:
