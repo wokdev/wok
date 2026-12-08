@@ -8,7 +8,7 @@ from typing import TextIO
 
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
-from wok.errors import WokError
+from wok.errors import PartialFailure, WokError
 from wok.git import GitError, git, git_action
 from wok.repo import MergeResult, Repo
 from wok.runtime import resolve_jobs
@@ -33,7 +33,11 @@ def update(
     no_commit: bool,
     include_umbrella: bool,
 ) -> None:
-    asyncio.run(_update(wok_config, umbrella, stdout, no_commit, include_umbrella))
+    failed = asyncio.run(
+        _update(wok_config, umbrella, stdout, no_commit, include_umbrella)
+    )
+    if failed:
+        raise PartialFailure(failed)
 
 
 async def _update(
@@ -42,7 +46,8 @@ async def _update(
     stdout: TextIO,
     no_commit: bool,
     include_umbrella: bool,
-) -> None:
+) -> int:
+    """Return how many repositories were skipped or left with merge conflicts."""
     stdout.write("Updating repositories...\n")
     selected = [repo for repo in wok_config.repos if not repo.is_skipped_for("update")]
 
@@ -72,12 +77,14 @@ async def _update(
     )
     saw_updates = False
     saw_conflicts = False
+    failed = 0
     updated: list[tuple[str, str, str]] = []
     for result in results:
         if isinstance(result, BaseException):
             raise result
         saw_updates = saw_updates or result.updated
         saw_conflicts = saw_conflicts or result.conflicts
+        failed += result.conflicts or result.skipped
         if result.updated:
             updated.append((result.name, result.branch, result.commit))
 
@@ -95,10 +102,11 @@ async def _update(
             out=stdout,
         )
         saw_conflicts = saw_conflicts or umbrella_line.conflicts
+        failed += umbrella_line.conflicts or umbrella_line.skipped
 
     if saw_conflicts:
         stdout.write("Skipped committing umbrella repo due to merge conflicts\n")
-        return
+        return failed
 
     staged = await _stage_submodules(umbrella)
     if no_commit:
@@ -108,10 +116,10 @@ async def _update(
             )
         else:
             stdout.write("No submodule updates detected; nothing to commit\n")
-        return
+        return failed
     if not staged:
         stdout.write("No submodule updates detected; nothing to commit\n")
-        return
+        return failed
     message = await _update_message(umbrella, updated)
 
     async def commit_umbrella() -> None:
@@ -119,6 +127,7 @@ async def _update(
 
     await run_section("umbrella", commit_umbrella)
     stdout.write("Updated submodule state committed\n")
+    return failed
 
 
 def _summary(_item: object, result: UpdateLine | BaseException) -> Summary | None:

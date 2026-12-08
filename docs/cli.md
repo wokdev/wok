@@ -942,3 +942,18 @@ Repos in skip lists can still be targeted explicitly:
 ```sh
 wok push archived-component  # This works even with skip_for = ["push"]
 ```
+
+## Exit Status
+
+Wok exits with `0` when every repository operation succeeded and with `1` when a command failed or any repository failed. Commands that work on many repositories still run every repository and print their full output first, so the closing line (for example `Successfully processed 2 repositories`) is the same whether the exit status is `0` or `1`. Check the status, not the closing line, in scripts.
+
+A repository counts as failed when:
+
+- `push`: the push is rejected or errors. A repository without a remote is skipped and is not a failure.
+- `tag create` and `tag push`: the tag cannot be created or pushed, or the submodule is missing.
+- `tag list`: the tags cannot be listed (`❌` lines).
+- `update`: a merge conflict is left behind, or the repository is skipped (missing submodule, or it cannot be switched to its branch). Repositories in `skip_for` are not selected and never fail.
+- `switch`: a repository cannot be switched to its target branch.
+- `status --fetch`: a fetch fails. Wok reports the error and exits `1` without printing the table.
+
+Usage errors exit with `2`.

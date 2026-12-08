@@ -6,7 +6,7 @@ from tests.conftest import git
 
 from wok.cmd import tag, tag_create, tag_list, tag_push
 from wok.config import Config
-from wok.errors import WokError
+from wok.errors import PartialFailure, WokError
 
 
 def test_tag_list_empty(repo_sample) -> None:
@@ -172,7 +172,10 @@ def test_tag_push_no_remote(repo_sample) -> None:
     sample = repo_sample([], "empty.toml")
     git(["tag", "v1.0.0"], sample.root)
     output = StringIO()
-    tag_push(Config.load(sample.config_path()), sample.repo(), output, False, True, [])
+    with pytest.raises(PartialFailure):
+        tag_push(
+            Config.load(sample.config_path()), sample.repo(), output, False, True, []
+        )
     assert "No remote" in output.getvalue() or "failed" in output.getvalue()
 
 
@@ -218,7 +221,10 @@ def test_tag_push_diverged_remote_tag_fails(repo_sample) -> None:
     git(["commit", "-m", "new"], sample.root)
     git(["tag", "-f", "v1.0.0"], sample.root)
     output = StringIO()
-    tag_push(Config.load(sample.config_path()), sample.repo(), output, False, True, [])
+    with pytest.raises(PartialFailure):
+        tag_push(
+            Config.load(sample.config_path()), sample.repo(), output, False, True, []
+        )
     text = output.getvalue()
     assert "failed to push tags" in text
     assert "no tags to push" not in text
@@ -270,9 +276,10 @@ def _tag(
     all_repos=False,
     umbrella=True,
     targets=None,
+    fails=False,
 ) -> str:
     output = StringIO()
-    tag(
+    args = (
         Config.load(sample.config_path()),
         sample.repo(),
         output,
@@ -284,6 +291,11 @@ def _tag(
         umbrella,
         list(targets or []),
     )
+    if fails:
+        with pytest.raises(PartialFailure):
+            tag(*args)
+    else:
+        tag(*args)
     return output.getvalue()
 
 
@@ -305,7 +317,24 @@ def test_tag_create_specific_repo(repo_sample) -> None:
 
 def test_tag_create_with_sign(repo_sample) -> None:
     sample = repo_sample(["sub-a"], "a.toml")
-    text = _tag(sample, "v1.0.0", sign=True, all_repos=True)
+    output = StringIO()
+    args = (
+        Config.load(sample.config_path()),
+        sample.repo(),
+        output,
+        "v1.0.0",
+        True,
+        None,
+        False,
+        True,
+        True,
+        [],
+    )
+    try:
+        tag(*args)
+    except PartialFailure:
+        assert "failed to create tag" in output.getvalue()
+    text = output.getvalue()
     assert "Creating tag 'v1.0.0' in 2 repositories" in text
     if "failed to create tag" not in text:
         assert "- 'umbrella': created tag 'v1.0.0'" in text
@@ -318,7 +347,7 @@ def test_tag_create_with_sign(repo_sample) -> None:
 
 def test_tag_create_with_push(repo_sample) -> None:
     sample = repo_sample(["sub-a"], "a.toml")
-    text = _tag(sample, "v1.0.0", push=True, all_repos=True)
+    text = _tag(sample, "v1.0.0", push=True, all_repos=True, fails=True)
     assert "Creating tag 'v1.0.0' in 2 repositories" in text
     assert "- 'umbrella':" in text
     assert "- 'sub-a': created tag 'v1.0.0'" in text

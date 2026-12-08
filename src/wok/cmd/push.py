@@ -10,7 +10,7 @@ from typing import TextIO
 
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
-from wok.errors import WokError
+from wok.errors import PartialFailure, WokError
 from wok.git import GitError, git_action, push_up_to_date
 from wok.repo import (
     Repo,
@@ -39,7 +39,7 @@ def push(
     include_umbrella: bool,
     target_repos: list[Path],
 ) -> None:
-    asyncio.run(
+    failed = asyncio.run(
         _push(
             wok_config,
             umbrella,
@@ -51,6 +51,8 @@ def push(
             target_repos,
         )
     )
+    if failed:
+        raise PartialFailure(failed)
 
 
 async def _push(
@@ -62,14 +64,14 @@ async def _push(
     branch_name: str | None,
     include_umbrella: bool,
     target_repos: list[Path],
-) -> None:
+) -> int:
     target_branch = branch_name or umbrella.head
     wok_config.require_known(target_repos)
     selected = _select(wok_config, umbrella, all_repos, target_repos)
     total = len(selected) + int(include_umbrella)
     if total == 0:
         stdout.write("No repositories to push\n")
-        return
+        return 0
     stdout.write(f"Pushing {total} repositories to branch '{target_branch}'...\n")
 
     async def push_one(config_repo: ConfigRepo) -> PushResult:
@@ -108,6 +110,7 @@ async def _push(
         stdout.write(f"Failed to push {failed} of {total} repositories\n")
     else:
         stdout.write(f"Successfully processed {total} repositories\n")
+    return failed
 
 
 def _select(

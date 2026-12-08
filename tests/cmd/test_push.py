@@ -11,7 +11,7 @@ import wok.git
 from wok.cmd import push
 from wok.cmd.tag import tag_push
 from wok.config import Config
-from wok.errors import WokError
+from wok.errors import PartialFailure, WokError
 from wok.runtime import Runtime, runtime_var
 
 
@@ -134,7 +134,7 @@ def test_push_skips_configured_repo(repo_sample) -> None:
 
 
 def test_push_explicit_overrides_skip(repo_sample) -> None:
-    sample = repo_sample(["sub-a"], "a-b-skip.toml")
+    sample = repo_sample(["sub-a", "sub-b"], "a-b-skip.toml")
     output = StringIO()
     push(
         Config.load(sample.config_path()),
@@ -214,16 +214,17 @@ def test_failing_pre_push_hook_is_reported(repo_sample) -> None:
     (hooks / "pre-push").write_text("#!/bin/sh\necho blocked >&2\nexit 1\n")
     (hooks / "pre-push").chmod(0o755)
     output = StringIO()
-    push(
-        Config.load(sample.config_path()),
-        sample.repo(),
-        output,
-        False,
-        False,
-        None,
-        False,
-        [Path("sub-a")],
-    )
+    with pytest.raises(PartialFailure):
+        push(
+            Config.load(sample.config_path()),
+            sample.repo(),
+            output,
+            False,
+            False,
+            None,
+            False,
+            [Path("sub-a")],
+        )
     text = output.getvalue()
     assert "failed" in text
     assert "Successfully processed" not in text
@@ -299,16 +300,17 @@ def test_push_non_fast_forward_is_a_failure(repo_sample) -> None:
     git(["add", "LOCAL.md"], sub)
     git(["commit", "-m", "local"], sub)
     output = StringIO()
-    push(
-        Config.load(sample.config_path()),
-        sample.repo(),
-        output,
-        False,
-        False,
-        None,
-        False,
-        [Path("sub-a")],
-    )
+    with pytest.raises(PartialFailure):
+        push(
+            Config.load(sample.config_path()),
+            sample.repo(),
+            output,
+            False,
+            False,
+            None,
+            False,
+            [Path("sub-a")],
+        )
     text = output.getvalue()
     line = next(item for item in text.splitlines() if item.startswith("- 'sub-a':"))
     assert "failed to push to 'main'" in line

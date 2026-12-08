@@ -10,7 +10,7 @@ from typing import TextIO
 
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
-from wok.errors import WokError
+from wok.errors import PartialFailure, WokError
 from wok.git import GitError, git, git_action
 from wok.repo import Repo, current_branch, is_worktree_clean, submodule_paths
 from wok.runtime import resolve_jobs
@@ -42,7 +42,7 @@ def switch(
     branch_name: str | None,
     target_repos: list[Path],
 ) -> bool:
-    return asyncio.run(
+    changed, failed = asyncio.run(
         _switch(
             wok_config,
             umbrella,
@@ -55,6 +55,9 @@ def switch(
             target_repos,
         )
     )
+    if failed:
+        raise PartialFailure(failed)
+    return changed
 
 
 async def _switch(
@@ -67,7 +70,8 @@ async def _switch(
     dirty: bool,
     branch_name: str | None,
     target_repos: list[Path],
-) -> bool:
+) -> tuple[bool, int]:
+    """Return whether the wokfile changed and how many repos failed to switch."""
     branch_name = branch_name or umbrella.head
     wok_config.require_known(target_repos)
     plan = await _plan(
@@ -75,7 +79,7 @@ async def _switch(
     )
     if not plan:
         stdout.write("No repositories to switch\n")
-        return False
+        return False, 0
 
     stdout.write(
         f"Switching {len(plan)} repositories for umbrella branch '{branch_name}'...\n"
@@ -89,6 +93,7 @@ async def _switch(
         out=stdout,
     )
 
+    failed = sum(isinstance(result, BaseException) for result in results)
     config_updated = False
     submodule_changed = False
     for item, result in zip(plan, results, strict=True):
@@ -112,7 +117,7 @@ async def _switch(
     else:
         stdout.write("No workspace changes detected; skipping lock\n")
         stdout.write(f"Successfully processed {len(plan)} repositories\n")
-    return config_updated
+    return config_updated, failed
 
 
 def _summary(item: PlanItem, result: SwitchResult | BaseException) -> Summary:

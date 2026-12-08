@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from enum import Enum
 from pathlib import Path
 from typing import TextIO
 
 from wok.config import Config
 from wok.config import Repo as ConfigRepo
-from wok.errors import WokError
+from wok.errors import PartialFailure, WokError
 from wok.git import GitError, git_action, git_raw, push_up_to_date
 from wok.repo import (
     Repo,
@@ -47,31 +47,36 @@ def tag(
     include_umbrella: bool,
     target_repos: list[Path],
 ) -> None:
-    if tag_name is None:
-        tag_list(
-            wok_config, umbrella, stdout, all_repos, include_umbrella, target_repos
-        )
-        if push:
+    failed = 0
+    try:
+        if tag_name is None:
+            tag_list(
+                wok_config, umbrella, stdout, all_repos, include_umbrella, target_repos
+            )
+        else:
+            tag_create(
+                wok_config,
+                umbrella,
+                stdout,
+                tag_name,
+                sign,
+                message,
+                all_repos,
+                include_umbrella,
+                False,
+                target_repos,
+            )
+    except PartialFailure as exc:
+        failed += exc.failed
+    if push:
+        try:
             tag_push(
                 wok_config, umbrella, stdout, all_repos, include_umbrella, target_repos
             )
-        return
-    tag_create(
-        wok_config,
-        umbrella,
-        stdout,
-        tag_name,
-        sign,
-        message,
-        all_repos,
-        include_umbrella,
-        False,
-        target_repos,
-    )
-    if push:
-        tag_push(
-            wok_config, umbrella, stdout, all_repos, include_umbrella, target_repos
-        )
+        except PartialFailure as exc:
+            failed += exc.failed
+    if failed:
+        raise PartialFailure(failed)
 
 
 def tag_list(
@@ -82,11 +87,13 @@ def tag_list(
     include_umbrella: bool,
     target_repos: list[Path],
 ) -> None:
-    asyncio.run(
+    failed = asyncio.run(
         _tag_list(
             wok_config, umbrella, stdout, all_repos, include_umbrella, target_repos
         )
     )
+    if failed:
+        raise PartialFailure(failed)
 
 
 def tag_create(
@@ -101,7 +108,7 @@ def tag_create(
     updated: bool,
     target_repos: list[Path],
 ) -> None:
-    asyncio.run(
+    failed = asyncio.run(
         _tag_create(
             wok_config,
             umbrella,
@@ -115,6 +122,8 @@ def tag_create(
             target_repos,
         )
     )
+    if failed:
+        raise PartialFailure(failed)
 
 
 def tag_push(
@@ -125,11 +134,13 @@ def tag_push(
     include_umbrella: bool,
     target_repos: list[Path],
 ) -> None:
-    asyncio.run(
+    failed = asyncio.run(
         _tag_push(
             wok_config, umbrella, stdout, all_repos, include_umbrella, target_repos
         )
     )
+    if failed:
+        raise PartialFailure(failed)
 
 
 def _select(
@@ -161,28 +172,35 @@ async def _tag_list(
     all_repos: bool,
     include_umbrella: bool,
     target_repos: list[Path],
-) -> None:
+) -> int:
     selected = _select(wok_config, umbrella, all_repos, target_repos)
     if len(selected) + int(include_umbrella) == 0:
         stdout.write("No repositories to tag\n")
-        return
+        return 0
+    failed = 0
     if include_umbrella:
-        stdout.write(await _list_line(umbrella, "umbrella") + "\n")
+        line, ok = await _list_line(umbrella, "umbrella")
+        failed += not ok
+        stdout.write(line + "\n")
     for config_repo in selected:
         subrepo = umbrella.get_subrepo_by_path(config_repo.path)
         name = config_repo.path.as_posix()
         if subrepo is None:
             stdout.write(f"❌ {name}: failed to list tags - missing submodule\n")
+            failed += 1
             continue
-        stdout.write(await _list_line(subrepo, name) + "\n")
+        line, ok = await _list_line(subrepo, name)
+        failed += not ok
+        stdout.write(line + "\n")
+    return failed
 
 
-async def _list_line(repo: Repo, name: str) -> str:
+async def _list_line(repo: Repo, name: str) -> tuple[str, bool]:
     try:
         tags = await list_tags(repo.work_dir)
         described = await describe_head(repo.work_dir)
     except (GitError, WokError) as exc:
-        return f"❌ {name}: failed to list tags - {exc}"
+        return f"❌ {name}: failed to list tags - {exc}", False
     if described is None:
         symbol, head_text = "✅", "no-tags"
     elif described[1] > 0:
@@ -191,8 +209,8 @@ async def _list_line(repo: Repo, name: str) -> str:
         symbol, head_text = "✅", described[0]
     names = [tag_name for tag_name, _stamp in tags]
     if not names:
-        return f"{symbol} {name} [{head_text}]: no tags found"
-    return f"{symbol} {name} [{head_text}]: {', '.join(names)}"
+        return f"{symbol} {name} [{head_text}]: no tags found", True
+    return f"{symbol} {name} [{head_text}]: {', '.join(names)}", True
 
 
 async def _tag_create(
@@ -206,7 +224,7 @@ async def _tag_create(
     include_umbrella: bool,
     updated: bool,
     target_repos: list[Path],
-) -> None:
+) -> int:
     selected = _select(wok_config, umbrella, all_repos, target_repos)
     if updated:
         filtered: list[ConfigRepo] = []
@@ -218,7 +236,7 @@ async def _tag_create(
     total = len(selected) + int(include_umbrella)
     if total == 0:
         stdout.write("No repositories to tag\n")
-        return
+        return 0
     stdout.write(f"Creating tag '{tag_name}' in {total} repositories...\n")
 
     items: list[tuple[str, Repo | None]] = []
@@ -235,7 +253,7 @@ async def _tag_create(
             raise WokError(f"Cannot find submodule at `{name}`")
         return await _create_tag(repo, tag_name, sign, message)
 
-    await run_parallel(
+    results = await run_parallel(
         items,
         create_one,
         1 if sign else resolve_jobs(max(1, len(items))),
@@ -245,6 +263,11 @@ async def _tag_create(
         out=stdout,
     )
     stdout.write(f"Successfully processed {total} repositories\n")
+    return _count_failures(results)
+
+
+def _count_failures(results: Sequence[object]) -> int:
+    return sum(isinstance(result, BaseException) for result in results)
 
 
 def _summary_create(
@@ -284,12 +307,12 @@ async def _tag_push(
     all_repos: bool,
     include_umbrella: bool,
     target_repos: list[Path],
-) -> None:
+) -> int:
     selected = _select(wok_config, umbrella, all_repos, target_repos)
     total = len(selected) + int(include_umbrella)
     if total == 0:
         stdout.write("No repositories to tag\n")
-        return
+        return 0
     stdout.write("Pushing tags to remotes...\n")
 
     items: list[tuple[str, Repo | None]] = []
@@ -306,7 +329,7 @@ async def _tag_push(
             raise WokError(f"Cannot find submodule at `{name}`")
         return await _push_tags(repo)
 
-    await run_parallel(
+    results = await run_parallel(
         items,
         push_one,
         resolve_jobs(max(1, len(items))),
@@ -315,6 +338,7 @@ async def _tag_push(
         out=stdout,
     )
     stdout.write(f"Successfully processed {total} repositories\n")
+    return _count_failures(results)
 
 
 def _summary_push(_item: object, result: TagPushResult | BaseException) -> Summary:

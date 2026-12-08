@@ -6,7 +6,7 @@ from tests.conftest import git
 
 from wok.cmd import switch
 from wok.config import Config
-from wok.errors import WokError
+from wok.errors import PartialFailure, WokError
 
 
 def test_switch_all_repos(repo_sample) -> None:
@@ -157,17 +157,18 @@ def test_switch_dirty_preserves_changes(repo_sample) -> None:
 def test_switch_failure_is_reported(repo_sample) -> None:
     sample = repo_sample(["sub-a"], "a.toml")
     output = StringIO()
-    switch(
-        Config.load(sample.config_path()),
-        sample.repo(),
-        sample.config_path(),
-        output,
-        False,
-        False,
-        False,
-        "does-not-exist",
-        [Path("sub-a")],
-    )
+    with pytest.raises(PartialFailure):
+        switch(
+            Config.load(sample.config_path()),
+            sample.repo(),
+            sample.config_path(),
+            output,
+            False,
+            False,
+            False,
+            "does-not-exist",
+            [Path("sub-a")],
+        )
     assert "failed to switch" in output.getvalue()
 
 

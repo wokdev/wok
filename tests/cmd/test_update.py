@@ -6,6 +6,7 @@ from tests.conftest import git, has_git_lfs
 
 from wok.cmd import update
 from wok.config import Config
+from wok.errors import PartialFailure
 
 
 def test_update_without_remote(repo_sample) -> None:
@@ -206,7 +207,8 @@ def test_update_conflict_is_reported(repo_sample) -> None:
     git(["add", "SAME.md"], sub)
     git(["commit", "-m", "local"], sub)
     output = StringIO()
-    update(Config.load(sample.config_path()), sample.repo(), output, False, False)
+    with pytest.raises(PartialFailure):
+        update(Config.load(sample.config_path()), sample.repo(), output, False, False)
     assert "conflict" in output.getvalue().lower()
 
 

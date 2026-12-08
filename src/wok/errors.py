@@ -7,6 +7,17 @@ class WokError(Exception):
     """A user-facing wok failure."""
 
 
+class PartialFailure(WokError):
+    """Some repositories failed after the command wrote its full output.
+
+    The entry point exits with status 1 and prints nothing more.
+    """
+
+    def __init__(self, failed: int = 1) -> None:
+        super().__init__(f"{failed} repositories failed")
+        self.failed = failed
+
+
 def format_error(exc: BaseException) -> str:
     """Render `Error: ...` plus the context chain."""
     lines = [f"Error: {exc}"]

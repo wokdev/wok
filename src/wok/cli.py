@@ -27,7 +27,7 @@ from wok.cmd.switch import switch
 from wok.cmd.tag import tag_create, tag_list, tag_push
 from wok.cmd.update import update
 from wok.config import Config
-from wok.errors import WokError, format_error
+from wok.errors import PartialFailure, WokError, format_error
 from wok.git import GitError
 from wok.repo import Repo, init_configured_submodules
 from wok.runtime import Runtime, current_runtime, runtime_var
@@ -117,6 +117,8 @@ def _guard(fn: F) -> F:
     def wrapper(*args: object, **kwargs: object) -> object:
         try:
             return fn(*args, **kwargs)
+        except PartialFailure:
+            raise typer.Exit(1) from None
         except (WokError, GitError) as exc:
             typer.echo(format_error(exc), err=True)
             raise typer.Exit(1) from None
@@ -569,6 +571,8 @@ def main() -> None:
     """Console-script entry point."""
     try:
         app(prog_name="wok")
+    except PartialFailure:
+        raise SystemExit(1) from None
     except (WokError, GitError) as exc:
         typer.echo(format_error(exc), err=True)
         raise SystemExit(1) from None
