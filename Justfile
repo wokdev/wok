@@ -41,6 +41,10 @@ update-formula VERSION:
 update-formula-dry VERSION:
     bash scripts/update-formula.sh --dry-run "{{VERSION}}"
 
+# Regenerate only the formula's dependency resources from uv.lock.
+update-formula-resources:
+    python3 scripts/update-formula-resources.py
+
 # Release flow. VERSION is a semver like 1.2.3 or 1.2.3-rc.1.
 # uv publish uploads to PyPI. Run it only when a release is intended.
 release VERSION:

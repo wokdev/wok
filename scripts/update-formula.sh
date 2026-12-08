@@ -23,7 +23,9 @@ show_help() {
     cat << EOF
 Usage: $(basename "$0") [--dry-run] VERSION
 
-Update the Homebrew formula url and sha256 for a PyPI sdist.
+Update the Homebrew formula url and sha256 for a PyPI sdist, and regenerate
+its dependency resources from uv.lock (scripts/update-formula-resources.py).
+Homebrew still needs Rust at build time: pydantic-core is built from its sdist.
 
 Uses dist/wok-VERSION.tar.gz when that file exists. Otherwise downloads
 https://files.pythonhosted.org/packages/source/w/wok/wok-VERSION.tar.gz.
@@ -105,6 +107,7 @@ main() {
         print_warning "DRY RUN: No files will be modified"
         print_info "Would set url to:    $url"
         print_info "Would set sha256 to: $sha"
+        python3 "$SCRIPT_DIR/update-formula-resources.py" --dry-run
         exit 0
     fi
 
@@ -120,6 +123,7 @@ if n1 != 1 or n2 != 1:
     raise SystemExit("Could not find url or sha256 in the formula")
 file.write_text(text3)
 PY
+    python3 "$SCRIPT_DIR/update-formula-resources.py"
     print_success "Updated formula to v${version}"
 }
 
